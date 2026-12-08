@@ -10,7 +10,8 @@ import { figureToPngBase64 } from '../plot/toPng';
 import { base64ToArrayBuffer, DOCX_MIME, pngSize } from '../lib/binary';
 import { renderInSandbox, type ReportImage } from './sandboxFrame';
 
-export const DEFAULT_TEMPLATE_URL = './templates/informe-default.docx';
+/** Plantilla servida desde public/, bajo la subruta de publicación (BASE_URL termina en '/'). */
+export const DEFAULT_TEMPLATE_URL = `${import.meta.env.BASE_URL}templates/informe-default.docx`;
 
 const IMG_W_PX = 1000;
 const IMG_H_PX = 640;
