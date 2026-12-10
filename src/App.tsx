@@ -37,7 +37,7 @@ function Shell() {
   return (
     <div className="notebook-bg min-h-dvh">
       <header className="border-b border-rule bg-card">
-        <div className={`${SHELL} flex flex-wrap items-center justify-between gap-x-6 gap-y-3 pt-4`}>
+        <div className={`${SHELL} flex flex-wrap items-center justify-between gap-4 pt-4 xl:flex-nowrap`}>
           <div className="flex w-full shrink-0 items-center gap-3 md:w-auto">
             <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="h-9 w-9" />
             <div>
@@ -50,7 +50,7 @@ function Shell() {
           </div>
           <ProjectBar />
         </div>
-        <nav aria-label="Secciones" className={`${SHELL} mt-3 hidden md:block`}>
+        <nav aria-label="Secciones" className={`${SHELL} mt-3 hidden md:flex md:justify-center`}>
           <Tabs tabs={VIEWS} value={showHub ? ('' as View) : view} onChange={go} />
         </nav>
         <div className="h-3 md:hidden" aria-hidden />

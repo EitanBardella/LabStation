@@ -182,12 +182,13 @@ export function buildReportData(
     .map((e, i) => ({ id: e.chartAssetId!, titulo: `Figura ${firstFigure + i}. ${e.title}` }));
 
   const base = {
-    materia: h.materia,
-    cuatrimestre: h.cuatrimestre,
-    comision: h.comision ?? '',
-    turno: h.turno,
-    fecha: h.fecha,
-    grupo: h.grupo,
+    // Recortados: un campo con solo espacios no debe dejar una línea "Comisión:" vacía en el encabezado.
+    materia: h.materia.trim(),
+    cuatrimestre: h.cuatrimestre.trim(),
+    comision: (h.comision ?? '').trim(),
+    turno: h.turno.trim(),
+    fecha: h.fecha.trim(),
+    grupo: h.grupo.trim(),
     integrantes: integrantes.map((m) => (m.lu ? `${m.nombre}; LU: ${m.lu}` : m.nombre)).join('\n'),
     integrantes_lista: integrantes,
     numero_tp: h.numero_tp,

@@ -142,7 +142,9 @@ const doc = new Document({
       properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: MARGIN, bottom: MARGIN, left: MARGIN, right: MARGIN } } },
       children: [
         ctl('{IF mostrar_encabezado}'),
+        ctl('{IF materia}'),
         p('{materia}', { bold: true, style: 'HeaderInfo', size: 24 }),
+        ctl('{END-IF}'),
         ...labeledIf('Cuatrimestre: ', 'cuatrimestre'),
         ...labeledIf('Comisión: ', 'comision'),
         ...labeledIf('Turno: ', 'turno'),
@@ -150,7 +152,7 @@ const doc = new Document({
         ...labeledIf('Grupo: ', 'grupo'),
         ctl('{IF integrantes}'),
         p('Integrantes:', { bold: true, style: 'HeaderInfo' }),
-        p('{parrafos(integrantes)}', { style: 'HeaderInfo' }),
+        p("{parrafos(integrantes, '', false)}", { style: 'HeaderInfo' }),
         ctl('{END-IF}'),
         ctl('{END-IF}'),
 
@@ -202,7 +204,7 @@ const doc = new Document({
         ctl('{END-IF}'),
         ctl('{END-IF}'),
         ctl('{IF desarrollo_completo}'),
-        p('{parrafos(advertencias)}', { style: 'Caption' }),
+        p("{parrafos(advertencias, '', false)}", { style: 'Caption' }),
         ctl('{END-IF}'),
         ctl('{END-IF}'),
 

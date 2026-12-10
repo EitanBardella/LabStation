@@ -42,7 +42,7 @@ function BackupIndicator({ project }: { project: Project }) {
         <span className="inline-flex items-center gap-1.5 text-warn"
           title={last ? `Último .labpack exportado: ${new Date(last).toLocaleString('es-AR')}` : 'Todavía no exportaste un .labpack de este TP'}>
           <span className="mx-[3px] h-1.5 w-1.5 rounded-full bg-warn" aria-hidden />
-          {last ? `Sin exportar .labpack (último ${relative(last, now)})` : 'Sin exportar .labpack'}
+          Sin exportar .labpack
         </span>
       ) : (
         <span className="inline-flex items-center gap-1.5 text-ink-soft" title={`Último .labpack exportado: ${new Date(last).toLocaleString('es-AR')}`}>
@@ -67,11 +67,11 @@ export function ProjectBar() {
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-2 xl:flex-nowrap">
+    <div className="flex min-w-0 flex-wrap items-center gap-2 xl:flex-nowrap">
       <label className="sr-only" htmlFor="project-select">Trabajo práctico activo</label>
       <select
         id="project-select"
-        className="input max-w-72"
+        className="input w-auto min-w-40 max-w-60 shrink truncate"
         value={project?.id ?? ''}
         onChange={(e) => { setHubOpen(false); void repo.setActiveProject(e.target.value || null); }}
       >

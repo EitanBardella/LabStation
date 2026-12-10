@@ -18,6 +18,7 @@ import docxTemplatesSource from 'docx-templates/lib/browser.js?raw';
 import type { ReportData } from '../core/report/reportData';
 import { XML_DELIM } from '../core/report/xmlLiteral';
 import { buildJsContext, type ReportImage } from './jsContext';
+import { splitRichLines } from '../core/report/subheadings';
 
 export type { ReportImage };
 
@@ -57,11 +58,12 @@ const RUNNER = `
 (function () {
   var lib = window.__docxTemplates;
   var buildJsContext = (${buildJsContext.toString()});
+  var splitRichLines = (${splitRichLines.toString()});
   window.addEventListener('message', function (ev) {
     if (ev.source !== window.parent) return;
     var msg = ev.data || {};
     if (typeof msg.id !== 'number') return;
-    var ctx = buildJsContext(msg.image || null, msg.charts || {}, msg.delim);
+    var ctx = buildJsContext(msg.image || null, msg.charts || {}, msg.delim, splitRichLines);
     lib.createReport({
       template: new Uint8Array(msg.template),
       data: msg.data,

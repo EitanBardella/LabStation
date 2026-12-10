@@ -30,3 +30,4 @@ export * from './report/xmlLiteral';
 export * from './math/formulaToLatex';
 export * from './parser/guideToProject';
 export * from './solutions/equivalences';
+export * from './report/subheadings';

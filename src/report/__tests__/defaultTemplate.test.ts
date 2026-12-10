@@ -10,6 +10,7 @@ import { XML_DELIM } from '../../core/report/xmlLiteral';
 import { buildTP2 } from '../../example/tp2';
 import { buildJsContext, type ReportImage } from '../jsContext';
 import { attachOmml } from '../ommlData';
+import { splitRichLines } from '../../core/report/subheadings';
 
 const file = readFileSync(new URL('../../../public/templates/informe-default.docx', import.meta.url));
 const template = file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer;
@@ -24,7 +25,7 @@ async function render(data: ReportData, charts: Record<string, ReportImage> = {}
     data: attachOmml(data),
     cmdDelimiter: ['{', '}'],
     literalXmlDelimiter: XML_DELIM,
-    additionalJsContext: buildJsContext(IMG, charts, XML_DELIM),
+    additionalJsContext: buildJsContext(IMG, charts, XML_DELIM, splitRichLines),
     failFast: false,
   });
   const zip = await JSZip.loadAsync(out);
@@ -51,9 +52,11 @@ describe('Plantilla .docx por defecto', () => {
     for (const tag of ['materia', 'cuatrimestre', 'comision', 'turno', 'fecha', 'grupo', 'numero_tp', 'titulo_tp', 'ecuacion_omml', 'r2_omml']) {
       expect(cmds).toContain(`INS ${tag}`); // {tag} es la forma corta de INS
     }
-    for (const f of ['objetivo', 'marco_teorico', 'procedimiento', 'resultados_discusion', 'conclusiones', 'integrantes']) {
+    for (const f of ['objetivo', 'marco_teorico', 'procedimiento', 'resultados_discusion', 'conclusiones']) {
       expect(cmds).toContain(`INS parrafos(${f})`);
     }
+    // Integrantes: un párrafo por persona, sin detección de subtítulos.
+    expect(cmds).toContain("INS parrafos(integrantes, '', false)");
     expect(cmds).toContain('IMAGE grafico_calibracion()');
     expect(cmds).toContain('FOR fila IN tabla_calibracion');
     expect(cmds).toContain('FOR e IN anexo');
@@ -118,6 +121,29 @@ describe('Plantilla .docx por defecto', () => {
     expect(wellFormed(xml)).toBe(true);
     expect(xml).toMatch(/Primer párrafo con &lt;signos&gt; &amp; más\.<\/w:t><\/w:r><\/w:p><w:p><w:r><w:t xml:space="preserve">Segundo párrafo/);
     expect(xml).toContain('&lt;/w:t&gt; intento de inyección');
+  });
+
+  it('los subtítulos internos del procedimiento salen en negrita, con aire arriba y keepNext', async () => {
+    const data = tp2Data({}, (tp) => {
+      tp.project.sections.procedimiento = 'Reactivos\nSolución patrón de KMnO4.\n2.I. Sensibilidad y acidez.\nMedir a 525 nm.\n**Marcado a mano**\nÚltimo paso.';
+    });
+    const { xml } = await render(data);
+    expect(wellFormed(xml)).toBe(true);
+    const bold = '<w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">';
+    expect(xml).toContain(`${bold}Reactivos</w:t>`);
+    expect(xml).toContain(`<w:pPr><w:keepNext/><w:spacing w:before="120" w:after="40"/></w:pPr>${bold}2.I. Sensibilidad y acidez.</w:t>`);
+    expect(xml).toContain(`${bold}Marcado a mano</w:t>`);
+    expect(xml).not.toContain('**');
+    expect(xml).not.toContain(`${bold}Medir a 525 nm.`);
+  });
+
+  it('encabezado: los campos vacíos o con espacios no dejan líneas sueltas', async () => {
+    const data = tp2Data({}, (tp) => {
+      Object.assign(tp.project.header, { materia: '  ', comision: ' ', turno: '', grupo: '' });
+    });
+    const { xml } = await render(data);
+    expect(xml).not.toMatch(/Comisión: |Turno: |Grupo: /);
+    expect(xml).toContain('Cuatrimestre: ');
   });
 
   it('bloques desactivados no aparecen', async () => {

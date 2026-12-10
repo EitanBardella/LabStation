@@ -7,6 +7,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { ReportData } from '../../core/report/reportData';
 import { MathTex } from '../../components/MathTex';
+import { splitRichLines } from '../../core/report/subheadings';
 
 const SHEET_MM = 210;
 const PAGE_MM = 297;
@@ -38,12 +39,17 @@ const S = {
   stepTitle: { fontSize: '10pt', fontWeight: 700, margin: '6pt 0 0' },
   stepBody: { fontSize: '10pt', margin: '0 0 3pt', paddingLeft: '0.5cm' },
   eq: { textAlign: 'center', margin: '4pt 0 8pt' },
+  // Igual que el .docx: negrita, 6 pt antes (spacing before=120) y 2 pt después.
+  sub: { fontWeight: 700, margin: '6pt 0 2pt', breakAfter: 'avoid' },
 } satisfies Record<string, CSSProperties>;
 
-function Paras({ text, style = S.p }: { text: string; style?: CSSProperties }) {
-  const lines = text.split(/\r?\n/).filter((l) => l.trim() !== '');
+/** Un párrafo por línea, como {parrafos()} en el .docx; los subtítulos internos van en negrita. */
+function Paras({ text, style = S.p, subtitles = true }: { text: string; style?: CSSProperties; subtitles?: boolean }) {
+  const lines = splitRichLines(text);
   if (lines.length === 0) return <p style={{ ...style, color: '#9aa1ad', fontStyle: 'italic' }}>(sin texto)</p>;
-  return <>{lines.map((l, i) => <p key={i} style={style}>{l}</p>)}</>;
+  return <>{lines.map((l, i) => (
+    <p key={i} style={subtitles && l.sub ? { ...style, ...S.sub, ...(i === 0 ? { marginTop: 0 } : {}) } : style}>{l.text}</p>
+  ))}</>;
 }
 
 function Table({ head, rows }: { head: ReactNode[]; rows: ReactNode[][] }) {
@@ -111,7 +117,7 @@ export function A4Preview({ data, chartPng, charts }: {
               {d.integrantes.trim() && (
                 <>
                   <p style={{ ...S.info, fontWeight: 700 }}>Integrantes:</p>
-                  <Paras text={d.integrantes} style={S.info} />
+                  <Paras text={d.integrantes} style={S.info} subtitles={false} />
                 </>
               )}
             </div>
@@ -156,7 +162,7 @@ export function A4Preview({ data, chartPng, charts }: {
                   )}
                 </>
               )}
-              {d.desarrollo_completo && d.advertencias.trim() && <Paras text={d.advertencias} style={S.caption} />}
+              {d.desarrollo_completo && d.advertencias.trim() && <Paras text={d.advertencias} style={S.caption} subtitles={false} />}
             </>
           )}
 
