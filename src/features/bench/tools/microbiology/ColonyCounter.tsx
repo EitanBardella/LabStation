@@ -3,20 +3,60 @@
  * - Tocar marca una colonia en la categoría activa; tocar una marca existente la borra.
  * - Arrastrar desplaza; rueda, pellizco o botones hacen zoom.
  * - La foto se reduce a ≤ 1200 px y se guarda en el TP junto con las marcas.
+ * - «Detectar colonias automáticamente» marca las colonias del círculo de la placa (Web Worker);
+ *   después se corrige a mano igual que siempre. Volver a detectar reemplaza solo las marcas
+ *   automáticas: las que agregó el usuario quedan.
  */
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { Button, Card, EmptyState, Field, Notice, NumberInput } from '../../../../components/ui';
+import { Button, Card, EmptyState, Field, Notice, NumberInput, Tabs } from '../../../../components/ui';
 import { repo } from '../../../../db/repo';
 import { useApp } from '../../../../state/AppState';
 import type { CalcStep } from '../../../../core/types';
+import { detectColonies, type DetectResult } from '../../../../core/microbiology/colonyDetect';
 import { useProjectDataset } from '../../shared';
 import { dilLabel, Select } from './common';
 import {
-  CATEGORY_COLORS, countsByCategory, defaultPlateMeta, downscaleImage, drawOverlay, exportMarkedPlate, fitView, hitMark,
-  toImage, zoomAt, type GridMode, type Mark, type PlateMeta, type View,
+  CATEGORY_COLORS, countsByCategory, defaultDetect, defaultPlateMeta, detectionInput, downscaleImage, drawOverlay, exportMarkedPlate,
+  fitView, hitMark, toImage, zoomAt, type DetectSettings, type GridMode, type Mark, type PlateMeta, type View,
 } from './colonyCanvas';
 
-type Action = { type: 'add'; mark: Mark } | { type: 'remove'; mark: Mark; index: number } | { type: 'clear'; removed: { mark: Mark; index: number }[] };
+type Action =
+  | { type: 'add'; mark: Mark }
+  | { type: 'remove'; mark: Mark; index: number }
+  | { type: 'clear'; removed: { mark: Mark; index: number }[] }
+  | { type: 'detect'; before: Mark[] };
+
+interface DetectSummary { total: number; typical: number; atypical: number; small: number; large: number; shape: number; mode: DetectSettings['mode'] }
+
+/** Un solo worker por pestaña; si el navegador no los admite, se calcula en el hilo principal. */
+let worker: Worker | null | undefined;
+let jobSeq = 0;
+function runDetection(input: ReturnType<typeof detectionInput>): Promise<DetectResult> {
+  if (worker === undefined) {
+    try {
+      worker = new Worker(new URL('./colonyDetect.worker.ts', import.meta.url), { type: 'module' });
+    } catch {
+      worker = null;
+    }
+  }
+  if (!worker) return Promise.resolve(detectColonies(input.data, input.width, input.height, input.opts));
+  const w = worker;
+  const id = ++jobSeq;
+  return new Promise((resolve, reject) => {
+    const onMsg = (e: MessageEvent<{ id: number; result?: DetectResult; error?: string }>) => {
+      if (e.data.id !== id) return;
+      w.removeEventListener('message', onMsg);
+      if (e.data.result) resolve(e.data.result); else reject(new Error(e.data.error));
+    };
+    w.addEventListener('message', onMsg);
+    w.postMessage({ id, data: input.data, width: input.width, height: input.height, opts: input.opts }, [input.data.buffer]);
+  });
+}
+
+const MODE_OPTIONS: { value: DetectSettings['mode']; label: string }[] = [
+  { value: 'general', label: 'General (PCA, VRBD, Sabouraud)' },
+  { value: 'halo', label: 'Diferencial con halo (Baird-Parker)' },
+];
 
 const defaults = () => ({ name: 'Placa', xLabel: '', xUnit: '', yLabel: '', yUnit: '', rows: [], meta: defaultPlateMeta() as unknown as Record<string, unknown> });
 
@@ -30,7 +70,8 @@ const GRID_OPTIONS: { value: GridMode; label: string }[] = [
 export function ColonyCounterTool() {
   const { project, notify, sendToAnnex, setBenchHandoff } = useApp();
   const { data, update } = useProjectDataset('colony-plate', defaults);
-  const meta: PlateMeta = { ...defaultPlateMeta(), ...(data.meta as Partial<PlateMeta>) };
+  const stored = data.meta as Partial<PlateMeta>;
+  const meta: PlateMeta = { ...defaultPlateMeta(), ...stored, detect: { ...defaultDetect(), ...stored.detect } };
   const metaRef = useRef(meta);
   metaRef.current = meta;
   const setMeta = useCallback((patch: Partial<PlateMeta>) => update({ meta: { ...metaRef.current, ...patch } as unknown as Record<string, unknown> }), [update]);
@@ -46,6 +87,11 @@ export function ColonyCounterTool() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const cameraInput = useRef<HTMLInputElement>(null);
+  const [detecting, setDetecting] = useState(false);
+  const [summary, setSummary] = useState<DetectSummary | null>(null);
+  /** Tras la primera detección, mover un control vuelve a detectar solo. */
+  const [live, setLive] = useState(false);
+  const latestJob = useRef(0);
 
   // Carga la foto guardada en el TP (o la local si no hay TP).
   useEffect(() => {
@@ -58,7 +104,7 @@ export function ColonyCounterTool() {
       }
       if (!src) { if (!cancelled) setImg(null); return; }
       const im = new Image();
-      im.onload = () => { if (!cancelled) setImg(im); };
+      im.onload = () => { if (!cancelled) { setImg(im); setLive(false); setSummary(null); } };
       im.src = src;
     })();
     return () => { cancelled = true; };
@@ -97,7 +143,7 @@ export function ColonyCounterTool() {
     ctx.translate(view.tx, view.ty);
     ctx.scale(view.scale, view.scale);
     ctx.drawImage(img, 0, 0);
-    drawOverlay(ctx, meta, img.naturalWidth, img.naturalHeight, view.scale);
+    drawOverlay(ctx, meta, img.naturalWidth, img.naturalHeight, view.scale, true);
     ctx.restore();
   });
 
@@ -133,6 +179,12 @@ export function ColonyCounterTool() {
       const i = marks.lastIndexOf(a.mark);
       const j = i >= 0 ? i : marks.findIndex((m) => m.x === a.mark.x && m.y === a.mark.y && m.cat === a.mark.cat);
       if (j >= 0) marks.splice(j, 1);
+    } else if (a.type === 'detect') {
+      setMeta({ marks: a.before });
+      setSummary(null);
+      setLive(false);
+      force((n) => n + 1);
+      return;
     } else if (a.type === 'remove') {
       marks.splice(Math.min(a.index, marks.length), 0, a.mark);
     } else {
@@ -147,6 +199,60 @@ export function ColonyCounterTool() {
     setMeta({ marks: meta.marks.filter((m) => m.cat !== meta.active) });
     apply({ type: 'clear', removed });
   };
+
+  // ─────────── Detección automática ───────────
+  const detect = useCallback(async (fromButton: boolean) => {
+    if (!img) return;
+    const job = ++latestJob.current;
+    setDetecting(true);
+    try {
+      const m = metaRef.current;
+      const input = detectionInput(img, m);
+      const result = await runDetection(input);
+      if (job !== latestJob.current) return; // llegó una detección más nueva
+      const W = img.naturalWidth;
+      const H = img.naturalHeight;
+      const cur = metaRef.current;
+      const manual = cur.marks.filter((mk) => !mk.auto);
+      const radius = (cur.markerSize * Math.min(W, H)) / 2;
+      const target = fromButton ? cur.active : cur.detect.targetCat;
+      const autos: Mark[] = result.colonies
+        .map((c) => ({ x: (c.x + input.offsetX) / W, y: (c.y + input.offsetY) / H, cat: cur.detect.mode === 'halo' ? (c.halo ? 0 : 1) : target, auto: true as const }))
+        // No se duplica una colonia que el usuario ya marcó a mano.
+        .filter((a) => hitMark(manual, a.x * W, a.y * H, W, H, radius) < 0);
+      const patch: Partial<PlateMeta> = { marks: [...manual, ...autos], detect: { ...cur.detect, targetCat: target } };
+      if (fromButton && result.colonies.length > 0) {
+        // El marcador toma el tamaño típico de las colonias encontradas.
+        const ds = result.colonies.map((c) => c.diameter).sort((a, b) => a - b);
+        const med = ds[ds.length >> 1]!;
+        patch.markerSize = Math.min(0.08, Math.max(0.01, (med * 1.5) / Math.min(W, H)));
+      }
+      const last = history.current.at(-1);
+      if (fromButton || last?.type !== 'detect') history.current.push({ type: 'detect', before: cur.marks });
+      setMeta(patch);
+      const typical = result.colonies.filter((c) => c.halo).length;
+      setSummary({
+        total: autos.length, typical, atypical: result.colonies.length - typical, mode: cur.detect.mode,
+        small: result.discardedSmall, large: result.discardedLarge, shape: result.discardedShape,
+      });
+      setLive(true);
+      force((n) => n + 1);
+    } catch {
+      if (job === latestJob.current) notify('No se pudo analizar la imagen.', 'bad');
+    } finally {
+      if (job === latestJob.current) setDetecting(false);
+    }
+  }, [img, setMeta, notify]);
+
+  // Detección en vivo: al mover sensibilidad, tamaño, modo o círculo, se repite (con pausa breve).
+  const detectKey = JSON.stringify([meta.detect.mode, meta.detect.polarity, meta.detect.sensitivity, meta.detect.minMm, meta.detect.plateMm, meta.circle]);
+  useEffect(() => {
+    if (!live) return;
+    const t = window.setTimeout(() => void detect(false), 250);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detectKey]);
+  const setDetect = (patch: Partial<DetectSettings>) => setMeta({ detect: { ...meta.detect, ...patch } });
 
   // ─────────── Punteros: tap, pan y pellizco ───────────
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -314,7 +420,7 @@ export function ColonyCounterTool() {
                 onKeyDown={onKey}
               />
             </div>
-            <p className="text-[13px] text-ink-faint">Tocá una colonia para marcarla; tocá una marca para borrarla. Arrastrá para mover, y usá la rueda, el pellizco o + / − para el zoom.</p>
+            <p className="text-[13px] text-ink-faint">Usá «Detectar colonias automáticamente» o tocá cada colonia para marcarla; tocá una marca para borrarla. Arrastrá para mover, y usá la rueda, el pellizco o + / − para el zoom.</p>
           </>
         ) : (
           <Card title="Contador visual de colonias">
@@ -348,21 +454,73 @@ export function ColonyCounterTool() {
         </Card>
 
         {img && (
+          <Card title="Detección automática" subtitle="Se analiza solo dentro del círculo: el borde de la placa, los reflejos y lo escrito afuera no cuentan.">
+            <div className="flex flex-col gap-3">
+              <fieldset className="flex flex-col gap-1">
+                <legend className="text-[13px] font-medium text-ink-soft">Círculo de la placa (ajustalo al borde interno del agar)</legend>
+                {([['cx', 'Centro horizontal', 0, 1], ['cy', 'Centro vertical', 0, 1], ['r', 'Radio', 0.1, 0.75]] as const).map(([key, label, min, max]) => (
+                  <label key={key} className="flex items-center gap-3 text-[13px] text-ink-soft">
+                    <span className="w-32 shrink-0">{label}</span>
+                    <input type="range" className="min-h-8 flex-1 accent-kmno" min={min} max={max} step={0.005} value={meta.circle[key]}
+                      onChange={(e) => setMeta({ circle: { ...meta.circle, [key]: Number(e.target.value) } })} />
+                  </label>
+                ))}
+              </fieldset>
+              <Field label="Modo de medio">{(id) => <Select id={id} value={meta.detect.mode} onChange={(mode) => setDetect({ mode })} options={MODE_OPTIONS} />}</Field>
+              {meta.detect.mode === 'general' ? (
+                <div className="flex flex-col gap-1">
+                  <span className="text-[13px] font-medium text-ink-soft">Colonias respecto del agar</span>
+                  <Tabs size="sm" tabs={[{ id: 'dark', label: 'Más oscuras' }, { id: 'light', label: 'Más claras' }, { id: 'both', label: 'Ambas' }]} value={meta.detect.polarity} onChange={(polarity) => setDetect({ polarity })} />
+                </div>
+              ) : (
+                <p className="text-[13px] text-ink-soft">Colonia oscura con halo claro → «{meta.categories[0]}»; oscura sin halo → «{meta.categories[1]}».</p>
+              )}
+              <label className="flex flex-col gap-1 text-[13px] text-ink-soft">
+                <span className="flex justify-between"><span className="font-medium">Sensibilidad</span><span className="num">{Math.round(meta.detect.sensitivity * 100)} %</span></span>
+                <input type="range" className="min-h-8 accent-kmno" min={0} max={1} step={0.01} value={meta.detect.sensitivity}
+                  aria-valuetext={`${Math.round(meta.detect.sensitivity * 100)} %`} onChange={(e) => setDetect({ sensitivity: Number(e.target.value) })} />
+                <span className="text-ink-faint">Más alta encuentra colonias tenues, pero también más falsos positivos.</span>
+              </label>
+              <label className="flex flex-col gap-1 text-[13px] text-ink-soft">
+                <span className="flex justify-between"><span className="font-medium">Tamaño mínimo de colonia</span><span className="num">{meta.detect.minMm.toFixed(1).replace('.', ',')} mm</span></span>
+                <input type="range" className="min-h-8 accent-kmno" min={0.2} max={3} step={0.1} value={meta.detect.minMm}
+                  aria-valuetext={`${meta.detect.minMm.toFixed(1).replace('.', ',')} milímetros`} onChange={(e) => setDetect({ minMm: Number(e.target.value) })} />
+              </label>
+              <label className="flex flex-col gap-1 text-[13px] font-medium text-ink-soft">Diámetro real del círculo (mm)
+                <NumberInput ariaLabel="Diámetro real del círculo en mm" value={meta.detect.plateMm} onChange={(v) => setDetect({ plateMm: v && v > 0 ? v : 90 })} />
+                <span className="font-normal text-ink-faint">90 mm en una placa de Petri estándar. Sirve para pasar los milímetros a píxeles.</span>
+              </label>
+              <Button size="lg" variant="primary" disabled={detecting} onClick={() => void detect(true)}>
+                {detecting ? 'Analizando…' : 'Detectar colonias automáticamente'}
+              </Button>
+              {meta.detect.mode === 'general' && <p className="text-[13px] text-ink-faint">Las colonias detectadas van a «{meta.categories[live ? meta.detect.targetCat : meta.active]}».</p>}
+              <div aria-live="polite" className="text-[14px] text-ink">
+                {summary && (
+                  <div className="flex flex-col gap-1 rounded-lg border border-rule bg-paper-2/50 px-3 py-2">
+                    <span className="font-semibold">
+                      {summary.total} colonias detectadas{summary.mode === 'halo' ? ` (${summary.typical} con halo, ${summary.atypical} sin halo)` : ''}.
+                    </span>
+                    {(summary.small + summary.large + summary.shape) > 0 && (
+                      <span className="text-[13px] text-ink-soft">
+                        Descartadas: {[
+                          summary.small && `${summary.small} por ${summary.small === 1 ? 'chica o tenue' : 'chicas o tenues'}`,
+                          summary.large && (summary.large === 1 ? '1 grumo o mancha grande' : `${summary.large} grumos o manchas grandes`),
+                          summary.shape && `${summary.shape} por forma`,
+                        ].filter(Boolean).join(', ')}.
+                      </span>
+                    )}
+                    <span className="text-[13px] text-ink-soft">Ajustá la sensibilidad primero (se vuelve a detectar al instante) y después corregí a mano: tocá una marca falsa para borrarla o una colonia sin marca para agregarla. Las marcas manuales se conservan.</span>
+                  </div>
+                )}
+              </div>
+            </div>
+          </Card>
+        )}
+
+        {img && (
           <Card title="Ayudas visuales">
             <div className="flex flex-col gap-3">
               <Field label="Grilla">{(id) => <Select id={id} value={meta.grid} onChange={(grid) => setMeta({ grid })} options={GRID_OPTIONS} />}</Field>
-              {meta.grid !== 'none' && (
-                <fieldset className="flex flex-col gap-1">
-                  <legend className="text-[13px] font-medium text-ink-soft">Círculo de la placa</legend>
-                  {([['cx', 'Centro horizontal', 0, 1], ['cy', 'Centro vertical', 0, 1], ['r', 'Radio', 0.1, 0.75]] as const).map(([key, label, min, max]) => (
-                    <label key={key} className="flex items-center gap-3 text-[13px] text-ink-soft">
-                      <span className="w-32 shrink-0">{label}</span>
-                      <input type="range" className="min-h-8 flex-1 accent-kmno" min={min} max={max} step={0.005} value={meta.circle[key]}
-                        onChange={(e) => setMeta({ circle: { ...meta.circle, [key]: Number(e.target.value) } })} />
-                    </label>
-                  ))}
-                </fieldset>
-              )}
               <label className="flex items-center gap-3 text-[13px] text-ink-soft">
                 <span className="w-32 shrink-0">Tamaño del marcador</span>
                 <input type="range" className="min-h-8 flex-1 accent-kmno" min={0.01} max={0.08} step={0.002} value={meta.markerSize}

@@ -38,3 +38,4 @@ export * from './microbiology/mpnTables';
 export * from './microbiology/samplingPlan';
 export * from './microbiology/caaPresets';
 export * from './microbiology/protocol';
+export * from './microbiology/colonyDetect';

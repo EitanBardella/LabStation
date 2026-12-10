@@ -3,9 +3,24 @@
  * Las marcas se guardan normalizadas (0–1) respecto de la imagen, así no dependen de la resolución.
  */
 
+import type { DetectMode, DetectOptions, Polarity } from '../../../../core/microbiology/colonyDetect';
+
 export type GridMode = 'none' | 'quadrants' | 'octants' | 'cartesian';
 
-export interface Mark { x: number; y: number; cat: number }
+/** auto: la puso la detección automática (se reemplaza al volver a detectar; las manuales quedan). */
+export interface Mark { x: number; y: number; cat: number; auto?: boolean }
+
+export interface DetectSettings {
+  mode: DetectMode;
+  polarity: Polarity;
+  /** 0–1. */
+  sensitivity: number;
+  /** Tamaño mínimo de colonia y diámetro real del círculo, en mm (para pasar a píxeles). */
+  minMm: number;
+  plateMm: number;
+  /** Categoría que reciben las colonias en modo general. */
+  targetCat: number;
+}
 
 export interface PlateMeta {
   imageAssetId?: string;
@@ -20,7 +35,10 @@ export interface PlateMeta {
   k: number;
   volumeMl: number;
   plateIndex: number;
+  detect: DetectSettings;
 }
+
+export const defaultDetect = (): DetectSettings => ({ mode: 'general', polarity: 'both', sensitivity: 0.5, minMm: 0.5, plateMm: 90, targetCat: 0 });
 
 export const CATEGORY_COLORS = ['#831843', '#1f6f8b', '#8a5a00', '#2e6b3f'] as const;
 export const DEFAULT_CATEGORIES = ['Típicas', 'Atípicas', 'Presuntivas', 'Otras'];
@@ -28,6 +46,7 @@ export const DEFAULT_CATEGORIES = ['Típicas', 'Atípicas', 'Presuntivas', 'Otra
 export const defaultPlateMeta = (): PlateMeta => ({
   marks: [], categories: [...DEFAULT_CATEGORIES], grid: 'quadrants',
   circle: { cx: 0.5, cy: 0.5, r: 0.48 }, markerSize: 0.03, active: 0, k: 1, volumeMl: 1, plateIndex: 0,
+  detect: defaultDetect(),
 });
 
 /** Vista: pantalla = imagen · scale + (tx, ty), en píxeles CSS del canvas. */
@@ -59,13 +78,25 @@ export function hitMark(marks: readonly Mark[], ix: number, iy: number, w: numbe
 }
 
 /** Dibuja grilla y marcas en coordenadas de imagen (el contexto ya tiene la transformación). */
-export function drawOverlay(ctx: CanvasRenderingContext2D, meta: PlateMeta, w: number, h: number, pxPerUnit: number) {
+export function drawOverlay(ctx: CanvasRenderingContext2D, meta: PlateMeta, w: number, h: number, pxPerUnit: number, showArea = false) {
   const base = Math.min(w, h);
   const cx = meta.circle.cx * w;
   const cy = meta.circle.cy * h;
   const r = meta.circle.r * base;
   const line = 1.5 / pxPerUnit;
 
+  // Sin grilla, en pantalla igual se muestra el círculo: es el área que analiza la detección.
+  if (meta.grid === 'none' && showArea) {
+    ctx.save();
+    ctx.setLineDash([8 / pxPerUnit, 6 / pxPerUnit]);
+    ctx.lineWidth = 3 / pxPerUnit;
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = 1.5 / pxPerUnit;
+    ctx.strokeStyle = 'rgba(30,36,51,0.85)';
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
   if (meta.grid !== 'none') {
     ctx.save();
     ctx.lineWidth = line * 1.4;
@@ -212,4 +243,37 @@ export function exportMarkedPlate(img: HTMLImageElement, meta: PlateMeta, captio
   ctx.fillText(`Total: ${meta.marks.length}`, x, y0 + band * 0.7);
   const url = c.toDataURL('image/png');
   return url.slice(url.indexOf(',') + 1);
+}
+
+/**
+ * Recorta de la foto la caja del círculo de la placa y arma las opciones de la detección
+ * (tamaños en mm → píxeles según el diámetro real del círculo).
+ */
+export function detectionInput(img: HTMLImageElement, meta: PlateMeta): { data: Uint8ClampedArray; width: number; height: number; offsetX: number; offsetY: number; opts: DetectOptions } {
+  const W = img.naturalWidth;
+  const H = img.naturalHeight;
+  const r = meta.circle.r * Math.min(W, H);
+  const cx = meta.circle.cx * W;
+  const cy = meta.circle.cy * H;
+  const x0 = Math.max(0, Math.floor(cx - r));
+  const y0 = Math.max(0, Math.floor(cy - r));
+  const x1 = Math.min(W, Math.ceil(cx + r));
+  const y1 = Math.min(H, Math.ceil(cy + r));
+  const width = Math.max(1, x1 - x0);
+  const height = Math.max(1, y1 - y0);
+  const c = document.createElement('canvas');
+  c.width = width;
+  c.height = height;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
+  ctx.drawImage(img, x0, y0, width, height, 0, 0, width, height);
+  const pxPerMm = (2 * r) / Math.max(1, meta.detect.plateMm);
+  const minDiameterPx = Math.max(2, meta.detect.minMm * pxPerMm);
+  return {
+    data: ctx.getImageData(0, 0, width, height).data, width, height, offsetX: x0, offsetY: y0,
+    opts: {
+      circle: { cx: cx - x0, cy: cy - y0, r }, mode: meta.detect.mode, polarity: meta.detect.polarity, sensitivity: meta.detect.sensitivity,
+      // Una colonia de más de 10 mm (o 8 veces la mínima) se toma como grumo o mancha.
+      minDiameterPx, maxDiameterPx: Math.max(10 * pxPerMm, 8 * minDiameterPx),
+    },
+  };
 }

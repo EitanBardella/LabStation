@@ -38,10 +38,11 @@ const SECTIONS: Section[] = [
     title: 'Mesada de cálculos',
     intro: 'Cada herramienta resuelve un cálculo de laboratorio. Completá los datos conocidos y dejá vacía la incógnita.',
     steps: [
-      'Elegí la herramienta en el menú de la izquierda (soluciones, espectroscopía, cromatografía, electroquímica).',
+      'Elegí la categoría arriba (soluciones, espectroscopía UV-Vis, cromatografía, electroquímica o microbiología) y después la herramienta.',
       'Cargá los datos en el formulario: acepta coma decimal y notación 1,5×10⁻³ o 1,5e-3.',
       'A la derecha ves el resultado, las equivalencias de unidades y el desarrollo paso a paso.',
       '“Enviar al informe” lo agrega al anexo de cálculos. Desde la batería de patrones, “Usar en Calibración” arma la curva.',
+      'En Microbiología, el contador de colonias detecta las colonias de la foto dentro del círculo de la placa; revisá el resultado tocando para borrar o agregar marcas antes de transferir el conteo.',
     ],
     nodes: [
       { title: 'Formulario', sub: 'datos conocidos', icon: 'form', to: 'bench' },

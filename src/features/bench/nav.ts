@@ -53,7 +53,7 @@ export const CATEGORIES: Category[] = [
     ],
   },
   {
-    id: 'micro', label: 'Microbiología de alimentos', short: 'Microbiología',
+    id: 'micro', label: 'Microbiología', short: 'Microbiología',
     tools: [
       { id: 'colonies', label: 'Contador visual de colonias' },
       { id: 'plate-count', label: 'Recuento en placa (UFC)' },
