@@ -26,7 +26,7 @@ export function createRepo(db: LabStationDB = defaultDb) {
     db,
 
     // ─────────── Proyectos ───────────
-    async createProject(partial?: Partial<Pick<Project, 'header' | 'sections'>>): Promise<Project> {
+    async createProject(partial?: Partial<Pick<Project, 'header' | 'sections' | 'guide'>>): Promise<Project> {
       const t = now();
       const p: Project = {
         id: newId(),
@@ -35,13 +35,14 @@ export function createRepo(db: LabStationDB = defaultDb) {
         lastBackupAt: null,
         header: { ...emptyHeader(), ...partial?.header },
         sections: { ...emptySections(), ...partial?.sections },
+        ...(partial?.guide ? { guide: partial.guide } : {}),
       };
       await db.projects.add(p);
       await repo.setActiveProject(p.id);
       return p;
     },
 
-    async updateProject(id: string, patch: Partial<Pick<Project, 'header' | 'sections' | 'reportOptions'>>): Promise<void> {
+    async updateProject(id: string, patch: Partial<Pick<Project, 'header' | 'sections' | 'reportOptions' | 'guide'>>): Promise<void> {
       await db.projects.update(id, { ...patch, updatedAt: now() });
     },
 

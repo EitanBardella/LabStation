@@ -143,3 +143,14 @@ describe('Guías con estructura académica (numeración romana, arábiga y letra
     expect(r.meta.anio).toBe('2023');
   });
 });
+
+import { guideOutline } from '../parser/guideParser';
+
+describe('guideOutline', () => {
+  it('separa encabezados (con su tipo) y párrafos reflujados', () => {
+    const out = guideOutline('TRABAJO PRÁCTICO N° 2: Espectrofotometría\nI. Objetivo.\nDeterminar el hierro\nen agua.\nII. Desarrollo\n2.1. Preparar patrones.\nIII. Expresión de los resultados\nInformar mg/L.');
+    expect(out.map((i) => (i.type === 'heading' ? `#${i.kind}` : i.text))).toEqual([
+      '#tp', '#objetivo', 'Determinar el hierro en agua.', '#procedimiento', '2.1. Preparar patrones.', '#stop', 'Informar mg/L.',
+    ]);
+  });
+});

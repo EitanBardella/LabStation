@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Button, Modal, Notice } from '../../components/ui';
 import { parseGuide, type GuideBlock, type GuideField } from '../../core/parser/guideParser';
 import { cuatrimestreText, type GuideMeta } from '../../core/parser/guideMeta';
-import type { ProjectHeader, ProjectSections } from '../../core/model';
+import type { ProjectHeader, ProjectSections, GuideSource } from '../../core/model';
 
 type HeaderKey = 'materia' | 'cuatrimestre' | 'comision' | 'numero_tp' | 'titulo_tp';
 type FieldKey = HeaderKey | GuideField;
@@ -22,6 +22,8 @@ const FIELDS: { key: FieldKey; label: string; long: boolean }[] = [
 export interface GuidePatch {
   header: Partial<Pick<ProjectHeader, HeaderKey>>;
   sections: Partial<Pick<ProjectSections, GuideField>>;
+  /** Texto original de la guía, para consultarla al lado del formulario. */
+  guide: GuideSource;
 }
 
 type Draft = Record<FieldKey, { value: string; use: boolean }>;
@@ -61,6 +63,7 @@ export function GuideImportModal({ open, onClose, header, sections, onApply }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fileName, setFileName] = useState('');
+  const [guideText, setGuideText] = useState('');
   const [blocks, setBlocks] = useState<GuideBlock[]>([]);
   const [meta, setMeta] = useState<GuideMeta | null>(null);
   const [selected, setSelected] = useState(0);
@@ -77,6 +80,7 @@ export function GuideImportModal({ open, onClose, header, sections, onApply }: {
       const { extractGuideText } = await import('../../import/extractText');
       const { text } = await extractGuideText(file);
       const parsed = parseGuide(text, { fileName: file.name });
+      setGuideText(text);
       setBlocks(parsed.blocks);
       setMeta(parsed.meta);
       // Si el TP abierto ya tiene número, se preselecciona ese bloque
@@ -97,7 +101,7 @@ export function GuideImportModal({ open, onClose, header, sections, onApply }: {
 
   function apply() {
     if (!draft) return;
-    const patch: GuidePatch = { header: {}, sections: {} };
+    const patch: GuidePatch = { header: {}, sections: {}, guide: { fileName, text: guideText, importedAt: new Date().toISOString() } };
     for (const f of FIELDS) {
       const d = draft[f.key];
       if (!d.use) continue;

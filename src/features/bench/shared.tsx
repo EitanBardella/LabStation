@@ -6,6 +6,7 @@ import type { Figure } from '../../plot/calibrationFigure';
 import { Card } from '../../components/ui';
 import { CalcInputError } from '../../core/types';
 import { parseNumber } from '../../core/tabular/parsePaste';
+import { RecentCalcs } from './RecentCalcs';
 
 /** Ejecuta un cálculo capturando errores de entrada para mostrarlos sin romper la UI. */
 export function useCalc<T>(fn: () => T, deps: unknown[]): { result: T | null; error: string | null } {
@@ -31,11 +32,14 @@ export function ToolLayout({ form, readout, result, title, subtitle }: {
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
       <Card title={title} subtitle={subtitle} className="lg:row-span-2">{form}</Card>
       {readout && (
-        <div className="sticky bottom-2 z-20 grid grid-cols-2 gap-2 rounded-lg bg-paper/90 p-1 shadow-[0_-4px_16px_rgb(30_36_51/0.10)] backdrop-blur lg:static lg:col-start-2 lg:bg-transparent lg:p-0 lg:shadow-none lg:backdrop-blur-none">
+        <div className="sticky bottom-[76px] z-20 grid md:bottom-2 grid-cols-2 gap-2 rounded-lg bg-paper/90 p-1 shadow-[0_-4px_16px_rgb(30_36_51/0.10)] backdrop-blur lg:static lg:col-start-2 lg:bg-transparent lg:p-0 lg:shadow-none lg:backdrop-blur-none">
           {readout}
         </div>
       )}
-      <div className="flex min-w-0 flex-col gap-4 lg:col-start-2" aria-live="polite">{result}</div>
+      <div className="flex min-w-0 flex-col gap-4 lg:col-start-2">
+        <div className="flex min-w-0 flex-col gap-4" aria-live="polite">{result}</div>
+        <RecentCalcs />
+      </div>
     </div>
   );
 }

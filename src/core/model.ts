@@ -41,6 +41,15 @@ export interface Project {
   sections: ProjectSections;
   /** Qué incluye el informe; si falta se usan los valores por defecto (ver core/report/options). */
   reportOptions?: ReportOptions;
+  /** Texto original de la guía importada, para consultarla junto al formulario (opcional). */
+  guide?: GuideSource;
+}
+
+export interface GuideSource {
+  fileName: string;
+  /** Texto extraído del .pdf / .docx, tal cual (sin la estructura del parser). */
+  text: string;
+  importedAt: string;
 }
 
 export type ReportBlock =

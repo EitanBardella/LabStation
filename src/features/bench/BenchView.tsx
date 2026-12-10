@@ -51,6 +51,7 @@ export function BenchView() {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-3">
         <Segmented label="Categoría de herramientas" value={cat.id}
+          className="grid-cols-2 sm:auto-cols-fr sm:grid-flow-col sm:grid-cols-none"
           options={CATEGORIES.map((c) => ({ id: c.id, label: c.label, short: c.short }))}
           onChange={openCategory} />
         <div role="tablist" aria-label={`Herramientas de ${cat.label}`}

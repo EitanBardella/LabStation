@@ -37,13 +37,9 @@
     min-height: 100dvh;
   }
   /* cuadrícula sutil de cuaderno de laboratorio */
+  /* Fondo sólido y neutro: la cuadrícula queda solo en los gráficos. */
   .notebook-bg {
-    background-color: var(--color-paper);
-    background-image:
-      linear-gradient(to right, var(--color-grid) 1px, transparent 1px),
-      linear-gradient(to bottom, var(--color-grid) 1px, transparent 1px);
-    background-size: 24px 24px;
-    background-attachment: fixed;
+    background-color: #f4f6f5;
   }
   :focus-visible {
     outline: 2px solid var(--color-kmno);

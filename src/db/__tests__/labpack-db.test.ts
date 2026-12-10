@@ -83,6 +83,17 @@ describe('Dexie ↔ .labpack ida y vuelta (fake-indexeddb)', () => {
     expect(await a.db.annexEntries.where('projectId').equals(pid).count()).toBe(2);
   });
 
+  it('la guía original importada viaja en el .labpack', async () => {
+    const a = freshRepo();
+    const guide = { fileName: 'Guia_Quimica.pdf', text: 'TRABAJO PRÁCTICO N° 1\nObjetivo\nDeterminar sulfatos.', importedAt: '2026-12-10T12:00:00.000Z' };
+    const p = await a.createProject({ guide });
+    const { text } = await a.exportLabpack(p.id, '0.1.0');
+    const b = freshRepo();
+    const res = await b.importLabpackText(text);
+    expect(res.ok).toBe(true);
+    expect((await b.db.projects.get(p.id))?.guide).toEqual(guide);
+  });
+
   it('un archivo inválido no modifica la base', async () => {
     const a = freshRepo();
     await seed(a);

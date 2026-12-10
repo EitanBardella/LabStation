@@ -242,11 +242,13 @@ function IdleDisplay() {
 }
 
 /** Control segmentado (≥ 48 px). */
-export function Segmented<T extends string>({ options, value, onChange, label }: {
+export function Segmented<T extends string>({ options, value, onChange, label, className = 'auto-cols-fr grid-flow-col' }: {
   options: { id: T; label: string; short?: string }[]; value: T; onChange: (v: T) => void; label: string;
+  /** Distribución de la grilla (por defecto, una fila de columnas iguales). */
+  className?: string;
 }) {
   return (
-    <div role="tablist" aria-label={label} className="grid auto-cols-fr grid-flow-col gap-1 rounded-lg border border-rule bg-paper-2 p-1">
+    <div role="tablist" aria-label={label} className={`grid gap-1 rounded-lg border border-rule bg-paper-2 p-1 ${className}`}>
       {options.map((o) => {
         const active = o.id === value;
         return (

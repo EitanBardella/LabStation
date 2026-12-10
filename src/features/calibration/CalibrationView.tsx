@@ -103,24 +103,30 @@ function CalibrationEditor({ cal }: { cal: Calibration }) {
         </div>
       </CalStep>
 
-      <DataGrid draft={draft} update={update} levels={levels} />
-
+      {/* Escritorio ancho: tabla (paso 2) y recta (paso 3) lado a lado, para ver el ajuste en vivo. */}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12 xl:items-start">
+      <div className="min-w-0 xl:col-span-7">
+        <DataGrid draft={draft} update={update} levels={levels} />
+      </div>
+      <div className="@container min-w-0 xl:sticky xl:top-4 xl:col-span-5 xl:max-h-[calc(100dvh-2rem)] xl:overflow-y-auto xl:pr-1">
       <CalStep n={3} title="Recta, R² y muestras" framed={false} done={result.ok}
         status={result.ok ? `${equationText(result.analysis.regression)} · R² = ${fmt(result.analysis.regression.R2, { sig: 6 })}` : 'Se calcula con 3 o más niveles completos'}>
         <div className="flex flex-col gap-6">
-          <div className="rounded-lg border border-rule bg-card px-4 py-3">
-            <FullStatsSwitch hint={fullStats
-              ? 'Se muestran y se envían al informe s_y/x, s_m, s_b, intervalos de confianza, LOD, LOQ, residuos y diagnóstico.'
-              : 'Apagado: solo la ecuación y = mx + b, R², el gráfico y las muestras interpoladas. Es el mismo ajuste del Informe.'} />
-          </div>
           {result.ok ? (
             <Results cal={draft} a={result.analysis} update={update} fullStats={fullStats} />
           ) : (
             <Notice tone="info">{result.error}. Cargá al menos 3 niveles con concentración y señal.</Notice>
           )}
+          <div className="rounded-lg border border-rule bg-card px-4 py-3">
+            <FullStatsSwitch hint={fullStats
+              ? 'Se muestran y se envían al informe s_y/x, s_m, s_b, intervalos de confianza, LOD, LOQ, residuos y diagnóstico.'
+              : 'Apagado: solo la ecuación y = mx + b, R², el gráfico y las muestras interpoladas. Es el mismo ajuste del Informe.'} />
+          </div>
           <Samples draft={draft} update={update} analysis={result.ok ? result.analysis : null} fullStats={fullStats} />
         </div>
       </CalStep>
+      </div>
+      </div>
     </div>
   );
 }
@@ -132,7 +138,7 @@ function CalStep({ n, title, status, done, actions, framed = true, children }: {
   const head = (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <span aria-hidden className={`num grid h-10 w-10 shrink-0 place-items-center rounded-full border-2 text-[17px] font-semibold ${done ? 'border-kmno bg-kmno text-white' : 'border-kmno/60 text-kmno'}`}>{n}</span>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-[min(20rem,100%)] flex-1">
         <h2 className="text-[19px] font-semibold leading-tight">
           <span className="sr-only">Paso {n}: </span>{title}
         </h2>
@@ -320,7 +326,7 @@ function Results({ cal, a, update, fullStats }: { cal: Calibration; a: Calibrati
 
   return (
     <>
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+      <div className="grid gap-6 @4xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <Card title="Curva de calibración" subtitle={equationText(reg)} className="min-w-0">
           <Suspense fallback={<div className="grid h-[420px] place-items-center text-[15px] text-ink-faint">Cargando gráfico…</div>}>
             <PlotView figure={fig} />
@@ -377,7 +383,7 @@ function Results({ cal, a, update, fullStats }: { cal: Calibration; a: Calibrati
 
       {fullStats && (
       <>
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+      <div className="grid gap-6 @4xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <Card title="Gráfico de residuos" subtitle={`Patrón de signos: ${a.diagnostics.residualSigns}`} className="min-w-0">
           <Suspense fallback={<div className="grid h-[260px] place-items-center text-[15px] text-ink-faint">Cargando gráfico…</div>}>
             <PlotView figure={rfig} height={260} />
@@ -434,7 +440,7 @@ function Samples({ draft, update, analysis, fullStats }: { draft: Calibration; u
             const sw = res?.warnings ?? [];
             return (
               <div key={s.id} className="rounded-lg border border-rule p-4">
-                <div className="grid items-end gap-3 md:grid-cols-[12rem_1fr_8rem_auto]">
+                <div className="grid items-end gap-3 @2xl:grid-cols-[12rem_1fr_8rem_auto]">
                   <TextField label="Nombre" value={s.name} onChange={(v) => setSample(s.id, (x) => ({ ...x, name: v }))} />
                   <Field label={`Señal (${draft.yLabel || 'Y'}) — réplicas`}>
                     {() => (
@@ -456,7 +462,7 @@ function Samples({ draft, update, analysis, fullStats }: { draft: Calibration; u
                   <Button variant="danger" onClick={() => update((c) => ({ ...c, samples: c.samples.filter((x) => x.id !== s.id) }))}>Quitar</Button>
                 </div>
                 {it && (
-                  <div className={`mt-3 grid gap-3 text-[15px] sm:grid-cols-2 ${fullStats ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>
+                  <div className={`mt-3 grid gap-3 text-[15px] @md:grid-cols-2 ${fullStats ? '@3xl:grid-cols-4' : '@3xl:grid-cols-3'}`}>
                     <Stat label={`ȳ0 (M = ${it.M})`} value={<Num v={it.y0} />} />
                     <Stat label="x0 en la solución medida" value={<><Num v={it.x0} /> <span className="text-[13px] text-ink-faint">± {fmt(it.ciHalfWidth)} {xu}</span></>} />
                     {fullStats && <Stat label="s_x0" value={<Num v={it.sx0} unit={xu} />} />}

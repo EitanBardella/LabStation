@@ -7,6 +7,7 @@ import { StepList } from '../../components/StepBlock';
 import type { AnnexEntry, Project, ProjectHeader, ProjectSections } from '../../core/model';
 import { projectLabel } from './ProjectBar';
 import { GuideImportModal, type GuidePatch } from './GuideImportModal';
+import { GuidePanel } from './GuidePanel';
 
 const SECTIONS: { key: keyof ProjectSections; label: string; rows: number }[] = [
   { key: 'objetivo', label: 'Objetivo', rows: 3 },
@@ -76,11 +77,11 @@ function Workspace({ project }: { project: Project }) {
   const applyGuide = (patch: GuidePatch) => {
     setHeader((h) => ({ ...h, ...patch.header }));
     setSections((s) => ({ ...s, ...patch.sections }));
+    void repo.updateProject(project.id, { guide: patch.guide });
     schedule();
   };
 
-  return (
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)]">
+  const form = (
       <div className="flex flex-col gap-6">
         {marks && (
           <Notice tone="info">
@@ -117,6 +118,23 @@ function Workspace({ project }: { project: Project }) {
         <DangerZone project={project} />
         <GuideImportModal open={importOpen} onClose={() => setImportOpen(false)} header={header} sections={sections} onApply={applyGuide} />
       </div>
+  );
+
+  // Con guía importada: la guía original a la izquierda (consulta) y el formulario a la derecha.
+  if (project.guide) {
+    return (
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="lg:col-span-5"><GuidePanel guide={project.guide} /></div>
+        <div className="flex min-w-0 flex-col gap-6 lg:col-span-7">
+          {form}
+          <AnnexPanel projectId={project.id} sticky={false} />
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)]">
+      {form}
       <AnnexPanel projectId={project.id} />
     </div>
   );
@@ -145,14 +163,14 @@ function Members({ members, onChange }: { members: ProjectHeader['integrantes'];
   );
 }
 
-function AnnexPanel({ projectId }: { projectId: string }) {
+function AnnexPanel({ projectId, sticky = true }: { projectId: string; sticky?: boolean }) {
   const entries = useLiveQuery(() => repo.db.annexEntries.where('projectId').equals(projectId).sortBy('order'), [projectId], [] as AnnexEntry[]);
   const [open, setOpen] = useState<string | null>(null);
   return (
     <Card
       title="Anexo de Cálculos"
       subtitle="Lo que envíes desde la Mesada o la Calibración aparece acá, en el orden del informe."
-      className="self-start xl:sticky xl:top-4"
+      className={sticky ? 'self-start xl:sticky xl:top-4' : ''}
     >
       {entries.length === 0 ? (
         <p className="text-[15px] text-ink-faint">Todavía no hay cálculos. Usá “Enviar al informe” en la Mesada o en la Calibración.</p>

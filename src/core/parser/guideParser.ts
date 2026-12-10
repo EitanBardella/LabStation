@@ -186,3 +186,35 @@ export function parseGuide(text: string, opts: { fileName?: string } = {}): Guid
   }
   return { blocks: [...byNumber.values()].sort((a, b) => Number(a.numero_tp) - Number(b.numero_tp)), meta };
 }
+
+export type GuideOutlineItem =
+  | { type: 'heading'; id: string; kind: GuideField | 'stop' | 'tp'; text: string }
+  | { type: 'para'; id: string; text: string };
+
+/**
+ * La guía original como encabezados y párrafos, para leerla dentro de la app: los encabezados
+ * (TP, objetivo, procedimiento, …) permiten saltar a cada parte.
+ */
+export function guideOutline(text: string): GuideOutlineItem[] {
+  const lines = normalizeGuideText(text);
+  const items: GuideOutlineItem[] = [];
+  let buf: string[] = [];
+  let n = 0;
+  const flush = () => {
+    for (const p of reflow(buf).split('\n').filter(Boolean)) items.push({ type: 'para', id: `g${n++}`, text: p });
+    buf = [];
+  };
+  for (const line of lines) {
+    const tp = line.length <= 160 ? TP_HEADER.exec(line) : null;
+    const h = tp ? null : line ? matchHeading(line) : null;
+    if (tp || h) {
+      flush();
+      items.push({ type: 'heading', id: `g${n++}`, kind: tp ? 'tp' : h!.kind, text: line });
+      if (h?.rest) buf.push(h.rest);
+      continue;
+    }
+    buf.push(line);
+  }
+  flush();
+  return items;
+}

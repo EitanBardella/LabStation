@@ -31,19 +31,26 @@ function BackupIndicator({ project }: { project: Project }) {
   }, []);
   const last = project.lastBackupAt;
   const dirty = !last || new Date(project.updatedAt) > new Date(last);
-  const text = !last
-    ? 'Sin respaldo'
-    : dirty
-      ? `Cambios sin respaldar · último ${relative(last, now)}`
-      : `Respaldado ${relative(last, now)}`;
+  // Dos estados distintos: el guardado local es automático; el respaldo externo depende de exportar.
   return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-medium ${dirty ? 'bg-warn-soft text-warn' : 'bg-ok-soft text-ok'}`}
-      title={last ? `Último .labpack exportado: ${new Date(last).toLocaleString('es-AR')}` : 'Todavía no exportaste un .labpack de este TP'}
-    >
-      <span className={`h-1.5 w-1.5 rounded-full ${dirty ? 'bg-warn' : 'bg-ok'}`} aria-hidden />
-      {text}
-    </span>
+    <div role="status" className="flex flex-col gap-0.5 text-[12.5px] font-medium leading-tight">
+      <span className="inline-flex items-center gap-1.5 text-ok" title="Cada cambio se guarda solo en este navegador">
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden><path d="M2.5 6.2l2.3 2.3 4.7-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        Guardado en este navegador
+      </span>
+      {dirty ? (
+        <span className="inline-flex items-center gap-1.5 text-warn"
+          title={last ? `Último .labpack exportado: ${new Date(last).toLocaleString('es-AR')}` : 'Todavía no exportaste un .labpack de este TP'}>
+          <span className="mx-[3px] h-1.5 w-1.5 rounded-full bg-warn" aria-hidden />
+          {last ? `Sin exportar .labpack (último ${relative(last, now)})` : 'Sin exportar .labpack'}
+        </span>
+      ) : (
+        <span className="inline-flex items-center gap-1.5 text-ink-soft" title={`Último .labpack exportado: ${new Date(last).toLocaleString('es-AR')}`}>
+          <span className="mx-[3px] h-1.5 w-1.5 rounded-full bg-ink-faint" aria-hidden />
+          .labpack exportado {relative(last, now)}
+        </span>
+      )}
+    </div>
   );
 }
 

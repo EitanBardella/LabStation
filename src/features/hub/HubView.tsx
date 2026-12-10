@@ -18,7 +18,7 @@ const blockLabel = (b: GuideBlock) => (b.numero_tp ? `TP N° ${b.numero_tp}${b.t
 type Phase =
   | { k: 'idle' }
   | { k: 'reading'; name: string }
-  | { k: 'choose'; name: string; parsed: GuideParseResult; selected: number }
+  | { k: 'choose'; name: string; text: string; parsed: GuideParseResult; selected: number }
   | { k: 'error'; message: string };
 
 export function HubView() {
@@ -37,9 +37,13 @@ export function HubView() {
     return () => { window.removeEventListener('dragover', stop); window.removeEventListener('drop', stop); };
   }, []);
 
-  async function create(parsed: GuideParseResult, index: number, fileName: string) {
+  async function create(parsed: GuideParseResult, index: number, fileName: string, text: string) {
     const draft = projectFromGuide(parsed.blocks[index]!, parsed.meta);
-    const p = await repo.createProject({ header: draft.header as never, sections: draft.sections as never });
+    const p = await repo.createProject({
+      header: draft.header as never,
+      sections: draft.sections as never,
+      guide: { fileName, text, importedAt: new Date().toISOString() },
+    });
     setAutofill({ projectId: p.id, fileName, fields: draft.filled });
     setHubOpen(false);
     setView('workspace');
@@ -54,8 +58,8 @@ export function HubView() {
       const { extractGuideText } = await import('../../import/extractText');
       const { text } = await extractGuideText(file);
       const parsed = parseGuide(text, { fileName: file.name });
-      if (parsed.blocks.length === 1) await create(parsed, 0, file.name);
-      else setPhase({ k: 'choose', name: file.name, parsed, selected: 0 });
+      if (parsed.blocks.length === 1) await create(parsed, 0, file.name, text);
+      else setPhase({ k: 'choose', name: file.name, text, parsed, selected: 0 });
     } catch (e) {
       setPhase({ k: 'error', message: e instanceof Error ? e.message : String(e) });
     }
@@ -85,7 +89,7 @@ export function HubView() {
           <ChooseBlock
             phase={phase}
             onSelect={(i) => setPhase({ ...phase, selected: i })}
-            onCreate={() => void create(phase.parsed, phase.selected, phase.name)}
+            onCreate={() => void create(phase.parsed, phase.selected, phase.name, phase.text)}
             onOther={() => fileRef.current?.click()}
           />
         ) : (

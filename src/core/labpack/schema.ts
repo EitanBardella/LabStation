@@ -46,6 +46,7 @@ export const projectSchema = z.object({
     conclusiones: z.string(),
   }),
   reportOptions: z.object({ fullStats: z.boolean().optional(), blocks: reportBlockFlags.optional() }).optional(),
+  guide: z.object({ fileName: z.string(), text: z.string(), importedAt: iso }).optional(),
 });
 
 export const annexEntrySchema = z.object({
