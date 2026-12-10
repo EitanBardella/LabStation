@@ -26,14 +26,54 @@ const COMISION = /\bcomisi[oó]n\s*(?:n[°º.]?\s*|nro\.?\s*)?[:\-–]?\s*([A-Z0
 /** Quita separadores al principio/final de un fragmento ("Química – 2° C" → partes). */
 const clean = (s: string) => s.replace(/^[\s\-–—|·•:,]+|[\s\-–—|·•:,]+$/g, '').replace(/\s{2,}/g, ' ');
 
+/** "Guía Experimental de Química Analítica" → "Química Analítica" (el título de la guía nombra la materia). */
+const GUIDE_PREFIX = /^gu[ií]a(?:\s+(?:experimental|pr[aá]ctica|de\s+trabajos?\s+pr[aá]cticos?|de\s+laboratorio|de\s+pr[aá]cticas))*\s+(?:de|para)\s+(?:la\s+|el\s+)?/i;
+
 /** Primer fragmento de la línea con vocabulario de asignatura (las líneas suelen ir "Materia – 2° Cuatrimestre"). */
 function subjectFrom(line: string): string | null {
   const parts = line.split(/\s+[\-–—|·•]\s+|\s{3,}/).map(clean).filter(Boolean);
-  for (const part of parts) {
+  for (const raw of parts) {
+    const part = clean(raw.replace(GUIDE_PREFIX, ''));
     if (part.length > 90 || INSTITUTION.test(part) || NOT_SUBJECT.test(part)) continue;
     if (SUBJECT_WORDS.test(part)) return part;
   }
   return null;
+}
+
+/** Palabras que suelen escribirse sin tilde en nombres de archivo. */
+const ACCENTED: Record<string, string> = {
+  quimica: 'Química', analitica: 'Analítica', fisica: 'Física', fisicoquimica: 'Fisicoquímica', bioquimica: 'Bioquímica',
+  organica: 'Orgánica', inorganica: 'Inorgánica', biologia: 'Biología', microbiologia: 'Microbiología',
+  farmacologia: 'Farmacología', toxicologia: 'Toxicología', bromatologia: 'Bromatología', electroquimica: 'Electroquímica',
+  espectroscopia: 'Espectroscopía', analisis: 'Análisis', tecnica: 'Técnica', termodinamica: 'Termodinámica',
+  matematica: 'Matemática', guia: 'Guía', practico: 'Práctico', practicos: 'Prácticos', practica: 'Práctica',
+};
+const CONNECTORS = new Set(['de', 'del', 'la', 'las', 'los', 'el', 'y', 'e', 'en']);
+const FILE_STOP = /^(?:tp\d*|trabajos?|pr[aá]cticos?|n[°º]?|nro|cuatrimestre|comisi[oó]n|version|v\d+|final|borrador|copia|\d+)$/i;
+
+/**
+ * Materia y año a partir del nombre del archivo, para guías sueltas cuyo texto no los trae.
+ * "Guia_Experimental_de_Quimica_Analitica_2023.pdf" → { materia: "Química Analítica", anio: "2023" }.
+ */
+export function metaFromFileName(fileName: string): { materia: string; anio: string } {
+  const base = fileName.replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '').replace(/[_.\-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const anio = YEAR.exec(base)?.[1] ?? '';
+  const words = base.replace(YEAR, ' ').split(' ').filter(Boolean).map((w) => {
+    const lower = w.toLowerCase();
+    if (ACCENTED[lower]) return ACCENTED[lower];
+    if (CONNECTORS.has(lower)) return lower;
+    if (/^[IVX]+$/.test(w)) return w; // "Química II"
+    return w.charAt(0).toUpperCase() + w.slice(1);
+  });
+  const start = words.findIndex((w) => SUBJECT_WORDS.test(w));
+  if (start < 0) return { materia: '', anio };
+  const taken: string[] = [];
+  for (const w of words.slice(start)) {
+    if (FILE_STOP.test(w) || /^gu[ií]a$/i.test(w)) break;
+    taken.push(w);
+  }
+  while (taken.length && CONNECTORS.has(taken[taken.length - 1]!)) taken.pop();
+  return { materia: taken.join(' '), anio };
 }
 
 export function parseGuideMeta(preamble: readonly string[]): GuideMeta {

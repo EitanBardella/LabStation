@@ -1,6 +1,6 @@
 import { useState, type ComponentType } from 'react';
 import { Segmented } from '../../components/ui';
-import { CATEGORIES, categoryOf, type ToolId } from './nav';
+import { CATEGORIES, categoryOf, type CategoryId, type ToolId } from './nav';
 import { BatteryTool, CascadeTool, ConcentratedTool, DilutionTool, SolutionsTool, StandardizationTool } from './tools/solutions';
 import { LambertBeerTool, SpectralScanTool, TransmittanceTool } from './tools/spectroscopy';
 import { EfficiencyTool, QuantificationTool, SeparationTool, SymmetryTool, TLCTool } from './tools/chromatography';
@@ -15,52 +15,51 @@ const TOOLS: Record<ToolId, ComponentType> = {
 };
 
 const STORAGE_KEY = 'labstation.bench.tool';
+const LAST_BY_CAT_KEY = 'labstation.bench.lastByCategory';
 
 function initialTool(): ToolId {
   const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null;
   return saved && saved in TOOLS ? (saved as ToolId) : 'solutions';
 }
 
+/** Última herramienta usada en cada categoría: al volver a una categoría se retoma donde estaba. */
+function lastByCategory(): Partial<Record<CategoryId, ToolId>> {
+  try {
+    return JSON.parse(localStorage.getItem(LAST_BY_CAT_KEY) ?? '{}') as Partial<Record<CategoryId, ToolId>>;
+  } catch {
+    return {};
+  }
+}
+
 export function BenchView() {
   const [tool, setToolState] = useState<ToolId>(initialTool);
-  const setTool = (t: ToolId) => { setToolState(t); localStorage.setItem(STORAGE_KEY, t); };
+  const setTool = (t: ToolId) => {
+    setToolState(t);
+    localStorage.setItem(STORAGE_KEY, t);
+    localStorage.setItem(LAST_BY_CAT_KEY, JSON.stringify({ ...lastByCategory(), [categoryOf(t).id]: t }));
+  };
   const cat = categoryOf(tool);
   const Tool = TOOLS[tool];
-  return (
-    <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start lg:gap-6">
-      {/* Escritorio: índice lateral por categoría */}
-      <nav aria-label="Herramientas de la mesada" className="sticky top-4 hidden lg:block">
-        {CATEGORIES.map((c) => (
-          <div key={c.id} className="mb-4">
-            <h2 className="px-3 pb-1 text-[13px] font-semibold text-ink">{c.label}</h2>
-            <ul>
-              {c.tools.map((t) => {
-                const active = t.id === tool;
-                return (
-                  <li key={t.id}>
-                    <button type="button" aria-current={active ? 'page' : undefined} onClick={() => setTool(t.id)}
-                      className={`flex min-h-11 w-full items-center rounded-md border-l-[3px] px-3 text-left text-[15px] transition-colors ${active ? 'border-kmno bg-card font-medium text-ink' : 'border-transparent text-ink-soft hover:bg-card/70 hover:text-ink'}`}>
-                      {t.label}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
-      </nav>
 
-      {/* Tablet y móvil: categoría segmentada + herramientas en chips */}
-      <div className="flex flex-col gap-3 lg:hidden">
-        <Segmented label="Categoría" value={cat.id}
+  const openCategory = (id: CategoryId) => {
+    const c = CATEGORIES.find((x) => x.id === id)!;
+    const last = lastByCategory()[id];
+    setTool(last && c.tools.some((t) => t.id === last) ? last : c.tools[0]!.id);
+  };
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-3">
+        <Segmented label="Categoría de herramientas" value={cat.id}
           options={CATEGORIES.map((c) => ({ id: c.id, label: c.label, short: c.short }))}
-          onChange={(id) => setTool(CATEGORIES.find((c) => c.id === id)!.tools[0]!.id)} />
-        <div role="tablist" aria-label={cat.label} className="scrollbar-none -mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+          onChange={openCategory} />
+        <div role="tablist" aria-label={`Herramientas de ${cat.label}`}
+          className="scrollbar-none -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
           {cat.tools.map((t) => {
             const active = t.id === tool;
             return (
               <button key={t.id} type="button" role="tab" aria-selected={active} onClick={() => setTool(t.id)}
-                className={`min-h-11 shrink-0 rounded-full border px-4 text-[15px] font-medium transition-colors ${active ? 'border-kmno bg-kmno text-white' : 'border-rule bg-card text-ink-soft hover:text-ink'}`}>
+                className={`min-h-11 shrink-0 rounded-full border px-4 text-[15px] font-medium transition-colors ${active ? 'border-kmno bg-kmno text-white' : 'border-rule bg-card text-ink-soft hover:border-ink-faint hover:text-ink'}`}>
                 {t.label}
               </button>
             );
@@ -68,7 +67,7 @@ export function BenchView() {
         </div>
       </div>
 
-      <div className="min-w-0">
+      <div className="min-w-0" role="tabpanel" aria-label={cat.tools.find((t) => t.id === tool)?.label}>
         <Tool key={tool} />
       </div>
     </div>

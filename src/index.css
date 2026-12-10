@@ -66,7 +66,7 @@
   }
   /* Objetivo táctil ≥ 44 px */
   .input {
-    @apply min-h-11 w-full rounded-md border border-rule bg-card px-3 py-2 text-[15px] text-ink placeholder:text-ink-faint
+    @apply min-h-11 w-full rounded-md border border-rule bg-card px-3 py-2 text-[15px] text-ink placeholder:font-normal placeholder:italic placeholder:text-stone-400
       transition-colors hover:border-ink-faint focus:border-kmno focus:outline-none;
   }
   .card {

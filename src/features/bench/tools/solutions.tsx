@@ -6,6 +6,7 @@ import { Button, Field, Notice, NumberField, Tabs, TextField, EmptyState } from 
 import { Readout } from '../../../components/Readout';
 import { StepBlock } from '../../../components/StepBlock';
 import { UnitEquivalences } from '../../../components/UnitEquivalences';
+import { MathTex } from '../../../components/MathTex';
 import { repo } from '../../../db/repo';
 import { useApp } from '../../../state/AppState';
 import type { CalcResult } from '../../../core/types';
@@ -48,6 +49,17 @@ const SOL_DEFS: Record<SolKind, { title: string; formula: string; fields: FieldD
     { key: 'ppm', label: 'Concentración', unit: 'ppm' }, { key: 'solute_mg', label: 'Masa de soluto', unit: 'mg' }, { key: 'amount', label: 'Cantidad de solución', unit: 'L / kg' }] },
 };
 
+/** Fórmula de cada tipo de concentración, escrita en LaTeX para mostrarla destacada. */
+const SOL_TEX: Record<SolKind, string> = {
+  M: String.raw`M = \frac{m}{M_r \cdot V}`,
+  N: String.raw`N = \frac{\theta \cdot m}{M_r \cdot V}`,
+  molal: String.raw`b = \frac{m_{\text{soluto}}}{M_r \cdot m_{\text{solvente}}}`,
+  pv: String.raw`\%\,p/v = \frac{100 \cdot m}{V}`,
+  pp: String.raw`\%\,p/p = \frac{100 \cdot m_{\text{soluto}}}{m_{\text{solución}}}`,
+  vv: String.raw`\%\,v/v = \frac{100 \cdot V_{\text{soluto}}}{V_{\text{solución}}}`,
+  ppm: String.raw`\text{ppm} = \frac{m_{\text{soluto}}\ (\text{mg})}{V\ (\text{L})} \quad\text{ó}\quad \frac{m_{\text{soluto}}\ (\text{mg})}{m\ (\text{kg})}`,
+};
+
 export function SolutionsTool() {
   const [kind, setKind] = useState<SolKind>('M');
   const [vals, setVals] = useState<Record<string, number | undefined>>({});
@@ -86,7 +98,9 @@ export function SolutionsTool() {
               </select>
             )}
           </Field>
-          <p className="rounded-md bg-paper-2 px-3 py-2 text-[15px]">{def.formula}</p>
+          <div className="rounded-md border-l-[3px] border-kmno bg-paper-2 px-4 py-3 text-[19px]" aria-label={`Fórmula: ${def.formula}`}>
+            <MathTex tex={SOL_TEX[kind]} fallback={def.formula} />
+          </div>
           {kind === 'ppm' && (
             <Field label="Base">
               {(id) => (

@@ -92,7 +92,7 @@ export function NumberInput({ value, onChange, placeholder, className = '', aria
       inputMode="decimal"
       aria-label={ariaLabel}
       aria-invalid={invalid}
-      className={`input num ${invalid ? 'border-bad! bg-bad-soft' : ''} ${highlight ? 'border-kmno! bg-kmno-soft/60' : ''} ${className}`}
+      className={`input num ${invalid ? 'border-bad! bg-bad-soft' : ''} ${highlight ? 'border-kmno! bg-kmno-soft/60 placeholder:not-italic placeholder:font-medium placeholder:text-kmno!' : ''} ${className}`}
       value={text}
       placeholder={placeholder}
       onChange={(e) => {
@@ -211,10 +211,33 @@ export function EmptyState({ children, onExample, exampleLabel = 'Cargar ejemplo
   children: ReactNode; onExample?: () => void; exampleLabel?: string;
 }) {
   return (
-    <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed border-ink-faint/50 bg-card/70 px-5 py-5">
-      <p className="max-w-prose text-[15px] text-ink-soft">{children}</p>
+    <div className="flex flex-col items-center gap-4 rounded-lg border border-dashed border-ink-faint/50 bg-card/70 px-6 py-10 text-center">
+      <IdleDisplay />
+      <p className="max-w-[46ch] text-[15px] text-ink-soft">{children}</p>
       {onExample && <Button onClick={onExample}>{exampleLabel}</Button>}
     </div>
+  );
+}
+
+/** Display de instrumento sin lectura: el resultado aparece cuando están los datos. */
+function IdleDisplay() {
+  return (
+    <svg width="132" height="64" viewBox="0 0 132 64" aria-hidden className="text-ink-faint">
+      <rect x="1.5" y="1.5" width="129" height="61" rx="6" fill="white" stroke="currentColor" strokeWidth="2" />
+      <rect x="10" y="10" width="112" height="32" rx="3" fill="var(--color-paper-2)" />
+      <rect x="10" y="10" width="3" height="32" fill="var(--color-kmno)" />
+      <g fill="currentColor" opacity="0.7">
+        <rect x="34" y="24" width="14" height="4" rx="1" />
+        <rect x="54" y="24" width="14" height="4" rx="1" />
+        <rect x="74" y="24" width="14" height="4" rx="1" />
+        <rect x="94" y="24" width="14" height="4" rx="1" />
+      </g>
+      <g fill="none" stroke="currentColor" strokeWidth="2" opacity="0.6">
+        <circle cx="20" cy="52" r="3" />
+        <circle cx="32" cy="52" r="3" />
+        <path d="M84 52h38" strokeLinecap="round" />
+      </g>
+    </svg>
   );
 }
 

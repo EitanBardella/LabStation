@@ -9,6 +9,9 @@ import { HubView } from './features/hub/HubView';
 import { HelpView } from './features/help/HelpView';
 import { Button, Tabs } from './components/ui';
 
+/** Un único contenedor para header, pestañas, contenido y pie: los bordes izquierdos coinciden. */
+const SHELL = 'mx-auto w-full max-w-7xl px-4 sm:px-6';
+
 const VIEWS: { id: View; label: string }[] = [
   { id: 'workspace', label: 'Trabajo práctico' },
   { id: 'bench', label: 'Mesada' },
@@ -32,8 +35,8 @@ function Shell() {
   return (
     <div className="notebook-bg min-h-dvh">
       <header className="border-b border-rule bg-card">
-        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 pt-3 sm:px-6">
-          <div className="flex items-center gap-3">
+        <div className={`${SHELL} flex flex-wrap items-center justify-between gap-x-6 gap-y-3 pt-4`}>
+          <div className="flex shrink-0 items-center gap-3">
             <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="h-9 w-9" />
             <div>
               <h1 className="text-[21px] font-semibold leading-tight tracking-tight">LabStation</h1>
@@ -42,11 +45,11 @@ function Shell() {
           </div>
           <ProjectBar />
         </div>
-        <nav aria-label="Secciones" className="mx-auto mt-2 max-w-[1600px] px-4 sm:px-6">
+        <nav aria-label="Secciones" className={`${SHELL} mt-3`}>
           <Tabs tabs={VIEWS} value={showHub ? ('' as View) : view} onChange={(v) => { setHubOpen(false); setView(v); }} />
         </nav>
       </header>
-      <main className="mx-auto max-w-[1600px] px-4 py-5 sm:px-6 sm:py-6">
+      <main className={`${SHELL} py-6 sm:py-8`}>
         {showHub ? <HubView /> : (
           <>
             {view === 'workspace' && <WorkspaceView />}
@@ -57,7 +60,7 @@ function Shell() {
           </>
         )}
       </main>
-      <footer className="mx-auto max-w-[1600px] px-4 pb-8 text-[13px] text-ink-faint sm:px-6">
+      <footer className={`${SHELL} pb-8 text-[13px] text-ink-faint`}>
         LabStation v{__APP_VERSION__}. Los cálculos se hacen en este dispositivo con fórmulas deterministas y los datos se guardan solo en este navegador.
       </footer>
       <Toasts />

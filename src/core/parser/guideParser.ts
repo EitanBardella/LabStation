@@ -4,7 +4,7 @@
  * "TRABAJO PRÁCTICO N° X", el número, el título, el objetivo, el marco
  * teórico y el procedimiento; del preámbulo, la materia, el cuatrimestre, el año y la comisión.
  */
-import { parseGuideMeta, type GuideMeta } from './guideMeta';
+import { metaFromFileName, parseGuideMeta, type GuideMeta } from './guideMeta';
 
 export type GuideField = 'objetivo' | 'marco_teorico' | 'procedimiento';
 
@@ -26,14 +26,21 @@ const TP_HEADER = /^(?:TRABAJO\s+PR[AÁ]CTICO|T\.?\s?P\.?)\s*(?:N(?:ro)?\s*[°º
 
 type HeadingKind = GuideField | 'stop';
 
+// Plural opcional escrito como "s", "/s" o "(s)": Objetivo/s, Objetivo(s), Objetivos.
+const PL = String.raw`(?:s|\s*\/\s*s|\(s\))?`;
+
 const HEADINGS: { kind: HeadingKind; re: RegExp }[] = [
-  { kind: 'objetivo', re: /^(?:objetivos?|prop[oó]sitos?)(?:\s+(?:generales?|espec[ií]ficos?|del\s+(?:trabajo\s+pr[aá]ctico|tp|pr[aá]ctico)))?/i },
+  { kind: 'objetivo', re: new RegExp(String.raw`^(?:objetivo${PL}|prop[oó]sito${PL})(?:\s+(?:generales?|espec[ií]ficos?|del\s+(?:trabajo\s+pr[aá]ctico|tp|pr[aá]ctico)))?`, 'i') },
   { kind: 'marco_teorico', re: /^(?:marco\s+te[oó]rico|fundamentos?(?:\s+te[oó]ricos?)?|introducci[oó]n(?:\s+te[oó]rica)?|consideraciones\s+te[oó]ricas)/i },
-  { kind: 'procedimiento', re: /^(?:desarrollo(?:\s+experimental)?|parte\s+experimental|marcha\s+anal[ií]tica|procedimientos?(?:\s+experimental)?|t[eé]cnica(?:\s+operatoria)?|materiales\s+y\s+(?:reactivos|m[eé]todos|equipos)|materiales|aparatos(?:\s+y\s+reactivos)?|reactivos(?:\s+y\s+materiales)?|equipos(?:\s+y\s+materiales)?)/i },
-  { kind: 'stop', re: /^(?:resultados|c[aá]lculos|cuestionario|bibliograf[ií]a|referencias|conclusi[oó]n(?:es)?|informe|preguntas|anexo|tratamiento\s+de\s+(?:los\s+)?datos)/i },
+  { kind: 'procedimiento', re: /^(?:desarrollo(?:\s+experimental)?|parte\s+experimental|marcha\s+anal[ií]tica|procedimientos?(?:\s+experimental(?:es)?)?|t[eé]cnicas?(?:\s+operatorias?)?|metodolog[ií]a(?:\s+experimental)?|materiales\s+y\s+(?:reactivos|m[eé]todos|equipos)|materiales|aparatos(?:\s+y\s+reactivos)?|reactivos(?:\s+y\s+materiales)?|equipos(?:\s+y\s+materiales)?)/i },
+  { kind: 'stop', re: /^(?:resultados|expresi[oó]n\s+de\s+(?:los\s+)?resultados|datos\s+y\s+resultados|c[aá]lculos|cuestionario|bibliograf[ií]a|referencias|conclusi[oó]n(?:es)?|informe|preguntas|anexo|tratamiento\s+de\s+(?:los\s+)?datos|evaluaci[oó]n)/i },
 ];
 
-const NUMBERING = /^(?:(?:\d{1,2}|[IVX]{1,4}|[a-h])\s*[.)\-–]\s*)/;
+/**
+ * Numeración de encabezados: romana (I., II.), arábiga de uno o más niveles (1., 2.1., 2.II.)
+ * o letra (a., b), C.). Siempre seguida de un separador, para no confundir "a la" con "a.".
+ */
+const NUMBERING = /^(?:(?:\d{1,2}|[IVX]{1,4}|[a-hA-H])(?:\s*\.\s*(?:\d{1,2}|[IVX]{1,4}))*\s*[.)\-–]\s*)/;
 
 /** Normaliza el texto: espacios especiales, cortes con guion y numeración de página. */
 export function normalizeGuideText(text: string): string[] {
@@ -52,16 +59,23 @@ interface Heading { kind: HeadingKind; label: string; rest: string }
 /** Detecta si una línea es un encabezado de sección. */
 export function matchHeading(line: string): Heading | null {
   const body = line.replace(NUMBERING, '');
+  const numbered = body.length < line.length;
   for (const h of HEADINGS) {
     const m = h.re.exec(body);
     if (!m) continue;
+    const label = m[0].trim();
     const after = body.slice(m[0].length);
-    const colon = /^\s*:\s*(.*)$/.exec(after);
-    if (colon) return { kind: h.kind, label: (m[0]).trim(), rest: colon[1]!.trim() };
-    // Sin dos puntos: la línea tiene que ser solo el encabezado.
+    // "Objetivo: …", "I. Objetivo. …": el texto que sigue al separador ya es contenido.
+    const sep = /^\s*[:.]\s*(.*)$/.exec(after);
+    if (sep) return { kind: h.kind, label, rest: sep[1]!.trim() };
     const rest = after.trim();
+    // Sin separador: la línea tiene que ser solo el encabezado…
     if (rest === '' || /^(?:utilizad[oa]s|empleados?|necesarios?)$/i.test(rest)) {
       return { kind: h.kind, label: body.trim(), rest: '' };
+    }
+    // …salvo que esté numerado y el PDF haya pegado el párrafo a continuación ("I. OBJETIVO Determinar …").
+    if (numbered && h.kind !== 'stop' && rest.length >= 25 && /^\p{Lu}/u.test(rest) && /^\p{Lu}+$/u.test(label.replace(/[\s/()]/g, ''))) {
+      return { kind: h.kind, label, rest };
     }
   }
   return null;
@@ -120,8 +134,11 @@ function parseBody(lines: readonly string[], block: GuideBlock): void {
 
 const blockScore = (b: GuideBlock) => b.sections.objetivo.length + b.sections.marco_teorico.length + b.sections.procedimiento.length;
 
-/** Divide el texto en bloques de TP y extrae los campos de cada uno. */
-export function parseGuide(text: string): GuideParseResult {
+/**
+ * Divide el texto en bloques de TP y extrae los campos de cada uno. Si el texto no trae la
+ * materia o el año, se intentan deducir del nombre del archivo (guías de TP sueltas).
+ */
+export function parseGuide(text: string, opts: { fileName?: string } = {}): GuideParseResult {
   const lines = normalizeGuideText(text);
   const starts: { index: number; numero: string; rest: string }[] = [];
   lines.forEach((l, i) => {
@@ -130,6 +147,11 @@ export function parseGuide(text: string): GuideParseResult {
   });
 
   const meta = parseGuideMeta(lines.slice(0, starts.length ? Math.min(starts[0]!.index, 30) || 30 : 30));
+  if (opts.fileName && (!meta.materia || !meta.anio)) {
+    const fromName = metaFromFileName(opts.fileName);
+    if (!meta.materia && fromName.materia) { meta.materia = fromName.materia; meta.found.materia = true; }
+    if (!meta.anio && fromName.anio) { meta.anio = fromName.anio; meta.found.anio = true; }
+  }
 
   if (starts.length === 0) {
     const b = emptyBlock('', '');

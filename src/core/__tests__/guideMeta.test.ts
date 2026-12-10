@@ -74,3 +74,72 @@ describe('projectFromGuide', () => {
     expect(d.filled).toEqual(['materia', 'cuatrimestre', 'comision', 'numero_tp', 'titulo_tp', 'objetivo']);
   });
 });
+
+import { metaFromFileName } from '../parser/guideMeta';
+import { matchHeading } from '../parser/guideParser';
+
+describe('Guías con estructura académica (numeración romana, arábiga y letras)', () => {
+  const guia = [
+    'Guía Experimental de Química Analítica',
+    'TRABAJO PRÁCTICO N° 4: Volumetría ácido-base',
+    'I. Objetivo.',
+    'Determinar la concentración de ácido acético en una muestra de vinagre',
+    'comercial mediante una titulación con NaOH valorado.',
+    'II. Desarrollo',
+    'Se trabajará en grupos de dos personas.',
+    '2.1. Preparación de la solución de NaOH 0,1 N',
+    'Pesar 4,0 g de NaOH y llevar a 1000 mL.',
+    '2.2. Valoración de la solución de NaOH',
+    'Titular con biftalato de potasio.',
+    '2.II. Determinación en la muestra',
+    'Tomar una alícuota de 10,00 mL de vinagre.',
+    'III. Expresión de los resultados',
+    'Informar el % m/V de ácido acético.',
+    'Cuestionario',
+    '1. ¿Por qué se usa fenolftaleína?',
+  ].join('\n');
+
+  it('objetivo con "I. Objetivo." y procedimiento con los ensayos numerados hasta "Expresión de los resultados"', () => {
+    const { blocks, meta } = parseGuide(guia);
+    const b = blocks[0]!;
+    expect(b.numero_tp).toBe('4');
+    expect(b.found.objetivo).toBe(true);
+    expect(b.sections.objetivo).toBe('Determinar la concentración de ácido acético en una muestra de vinagre comercial mediante una titulación con NaOH valorado.');
+    expect(b.found.procedimiento).toBe(true);
+    const p = b.sections.procedimiento;
+    expect(p).toContain('Se trabajará en grupos');
+    expect(p).toContain('2.1. Preparación de la solución de NaOH 0,1 N');
+    expect(p).toContain('2.II. Determinación en la muestra');
+    expect(p).toContain('Tomar una alícuota de 10,00 mL de vinagre.');
+    expect(p).not.toContain('% m/V');
+    expect(p).not.toContain('fenolftaleína');
+    // Título de la guía como materia: "Guía Experimental de Química Analítica" → "Química Analítica"
+    expect(meta.materia).toBe('Química Analítica');
+  });
+
+  it('variantes de encabezado: 1. Objetivo/s, Objetivos generales, c. Procedimiento., Técnica operatoria', () => {
+    expect(matchHeading('1. Objetivo/s')?.kind).toBe('objetivo');
+    expect(matchHeading('Objetivo(s):')?.kind).toBe('objetivo');
+    expect(matchHeading('Objetivos generales')?.kind).toBe('objetivo');
+    expect(matchHeading('a) Propósito')?.kind).toBe('objetivo');
+    expect(matchHeading('c. Procedimiento.')?.kind).toBe('procedimiento');
+    expect(matchHeading('B. Técnica operatoria')?.kind).toBe('procedimiento');
+    expect(matchHeading('2.1. Parte experimental')?.kind).toBe('procedimiento');
+    expect(matchHeading('IV. Marcha analítica:')?.kind).toBe('procedimiento');
+    expect(matchHeading('III. Expresión de los resultados')?.kind).toBe('stop');
+    expect(matchHeading('I. OBJETIVO Determinar el contenido de hierro en el agua')).toMatchObject({ kind: 'objetivo', rest: 'Determinar el contenido de hierro en el agua' });
+    // No son encabezados
+    expect(matchHeading('2.1. Preparación de la solución patrón')).toBeNull();
+    expect(matchHeading('a la solución se le agrega el indicador')).toBeNull();
+    expect(matchHeading('Objetivo principal de esta experiencia es medir')).toBeNull();
+  });
+
+  it('materia y año desde el nombre del archivo cuando el texto no los trae', () => {
+    expect(metaFromFileName('Guia_Experimental_de_Quimica_Analitica_2023.pdf')).toEqual({ materia: 'Química Analítica', anio: '2023' });
+    expect(metaFromFileName('TP3-quimica-organica-II.docx')).toEqual({ materia: 'Química Orgánica II', anio: '' });
+    expect(metaFromFileName('apuntes.pdf')).toEqual({ materia: '', anio: '' });
+    const r = parseGuide('TRABAJO PRÁCTICO N° 1: Gravimetría\nObjetivo\nDeterminar sulfatos.', { fileName: 'Guia_Experimental_de_Quimica_Analitica_2023.pdf' });
+    expect(r.meta.materia).toBe('Química Analítica');
+    expect(r.meta.anio).toBe('2023');
+  });
+});

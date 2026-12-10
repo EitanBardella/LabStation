@@ -53,7 +53,7 @@ export function HubView() {
       // Valida el tipo por contenido (no por extensión) y da un mensaje claro si no es .pdf/.docx
       const { extractGuideText } = await import('../../import/extractText');
       const { text } = await extractGuideText(file);
-      const parsed = parseGuide(text);
+      const parsed = parseGuide(text, { fileName: file.name });
       if (parsed.blocks.length === 1) await create(parsed, 0, file.name);
       else setPhase({ k: 'choose', name: file.name, parsed, selected: 0 });
     } catch (e) {
@@ -72,10 +72,10 @@ export function HubView() {
   const now = Date.now();
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-6 py-2 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] lg:gap-8">
-      <section aria-labelledby="hub-title" className="flex flex-col gap-4">
+    <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:gap-10">
+      <section aria-labelledby="hub-title" className="flex flex-col gap-5 lg:col-span-7">
         <div>
-          <h2 id="hub-title" className="text-[30px] font-semibold leading-tight tracking-tight">Empezá por la guía del práctico</h2>
+          <h2 id="hub-title" className="text-[34px] font-semibold leading-[1.1] tracking-tight">Empezá por la guía del práctico</h2>
           <p className="mt-1 max-w-[60ch] text-[17px] text-ink-soft">
             LabStation lee la guía en este dispositivo y completa materia, cuatrimestre, número, título, objetivo y procedimiento. Después solo revisás.
           </p>
@@ -94,14 +94,14 @@ export function HubView() {
             onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }}
             onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false); }}
             onDrop={onDrop}
-            className={`relative flex min-h-[300px] flex-col items-center justify-center gap-4 rounded-xl border-2 border-dashed px-6 py-10 text-center transition-colors ${over ? 'border-kmno bg-kmno-soft/70' : 'border-ink-faint/50 bg-card/80 hover:border-kmno/60'}`}
+            className={`relative flex min-h-[380px] flex-col items-center justify-center gap-5 rounded-2xl border-2 border-dashed px-8 py-14 text-center sm:px-12 transition-colors ${over ? 'border-kmno bg-kmno-soft/70' : 'border-ink-faint/50 bg-card/80 hover:border-kmno/60'}`}
           >
             <GuideGlyph active={over || phase.k === 'reading'} />
             {phase.k === 'reading' ? (
               <p className="text-[19px] font-medium" role="status">Leyendo “{phase.name}”…</p>
             ) : (
               <>
-                <p className="text-[21px] font-semibold">{over ? 'Soltá el archivo para leerlo' : 'Arrastrá acá la guía (.pdf o .docx)'}</p>
+                <p className="text-[24px] font-semibold leading-tight">{over ? 'Soltá el archivo para leerlo' : 'Arrastrá acá la guía (.pdf o .docx)'}</p>
                 <p className="text-[15px] text-ink-soft">o</p>
                 <Button variant="primary" size="lg" onClick={() => fileRef.current?.click()}>Seleccionar archivo</Button>
                 <p className="max-w-[46ch] text-[13px] text-ink-faint">
@@ -124,7 +124,7 @@ export function HubView() {
         </div>
       </section>
 
-      <section aria-labelledby="saved-title" className="flex flex-col gap-3">
+      <section aria-labelledby="saved-title" className="flex flex-col gap-3 lg:col-span-5 lg:pt-[7.25rem]">
         <h2 id="saved-title" className="text-[17px] font-semibold">TPs guardados en este navegador</h2>
         {sorted.length === 0 ? (
           <p className="rounded-lg border border-rule bg-card px-4 py-5 text-[15px] text-ink-soft">
@@ -196,7 +196,7 @@ function ChooseBlock({ phase, onSelect, onCreate, onOther }: {
 /** Hoja con renglones y esquina doblada: la guía impresa que se trae al laboratorio. */
 function GuideGlyph({ active }: { active: boolean }) {
   return (
-    <svg width="72" height="84" viewBox="0 0 72 84" aria-hidden className={active ? 'text-kmno' : 'text-ink-soft'}>
+    <svg width="96" height="112" viewBox="0 0 72 84" aria-hidden className={active ? 'text-kmno' : 'text-ink-soft'}>
       <path d="M8 4h38l18 18v56a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" fill="white" stroke="currentColor" strokeWidth="2.5" />
       <path d="M46 4v16a2 2 0 0 0 2 2h16" fill="none" stroke="currentColor" strokeWidth="2.5" />
       <g stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" opacity="0.55">

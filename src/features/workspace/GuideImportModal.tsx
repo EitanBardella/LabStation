@@ -76,7 +76,7 @@ export function GuideImportModal({ open, onClose, header, sections, onApply }: {
     try {
       const { extractGuideText } = await import('../../import/extractText');
       const { text } = await extractGuideText(file);
-      const parsed = parseGuide(text);
+      const parsed = parseGuide(text, { fileName: file.name });
       setBlocks(parsed.blocks);
       setMeta(parsed.meta);
       // Si el TP abierto ya tiene número, se preselecciona ese bloque

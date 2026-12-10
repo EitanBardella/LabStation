@@ -60,7 +60,7 @@ export function ProjectBar() {
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2 xl:flex-nowrap">
       <label className="sr-only" htmlFor="project-select">Trabajo práctico activo</label>
       <select
         id="project-select"
