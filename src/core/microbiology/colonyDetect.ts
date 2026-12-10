@@ -3,8 +3,8 @@
  * dependencias ni red). Función pura sobre un buffer RGBA: el mismo píxel de entrada da
  * siempre las mismas colonias.
  *
- * 1. Máscara: solo el círculo de la placa, achicado (inset) para dejar afuera el borde de la
- *    caja de Petri, los reflejos del plástico y lo escrito con marcador.
+ * 1. Máscara: solo el círculo de la placa, al 96 % del radio para dejar afuera el menisco y la
+ *    pared de la caja de Petri, los reflejos del plástico y lo escrito con marcador.
  * 2. Luminancia y suavizado 3×3 dentro de la máscara.
  * 3. Umbral adaptativo local: fondo = media en una ventana mayor que la colonia más grande
  *    (imagen integral). Se hace en dos pasadas: la segunda excluye del fondo lo que la
@@ -12,8 +12,13 @@
  *    Umbral = máx(k·σ, piso), σ = dispersión robusta (MAD) del contraste en el agar.
  * 4. Etiquetado de componentes conexas (8-vecinos) con histéresis (núcleo ≥ 1,5 × umbral) y
  *    filtros de área y forma.
- * 5. Modo halo (Baird-Parker): mediana de un anillo alrededor de cada colonia oscura
- *    contra el fondo local; si es claramente más claro, la colonia es típica.
+ * 5. Colonias pegadas: una mancha de 1,8 a 4 veces el área mediana de la placa (o de 0,8 a 1,8
+ *    si es alargada: dos colonias chicas) se divide entre sus máximos locales, separados por un
+ *    "cuello" (distancia al borde × contraste).
+ * 6. Modo halo (Baird-Parker): luminancia media de un anillo de 1,3 a 2,2 radios alrededor de
+ *    cada colonia oscura contra el fondo local; si es claramente más clara, la colonia es típica.
+ * 7. Área de conteo: con una fracción de placa (cuadrantes u octantes) solo se informan las
+ *    colonias cuyo centro cae en los sectores elegidos (el fondo se estima con la placa entera).
  */
 
 export type DetectMode = 'general' | 'halo';
@@ -30,8 +35,10 @@ export interface DetectOptions {
   /** Diámetro mínimo y máximo de una colonia, en píxeles. Lo más grande se descarta como grumo. */
   minDiameterPx: number;
   maxDiameterPx: number;
-  /** Fracción del radio que se analiza. Por defecto 0,95. */
+  /** Fracción del radio que se analiza. Por defecto 0,96. */
   inset?: number;
+  /** Fracción de placa: sectores de 4 u 8 (0 = el que empieza arriba, en sentido horario). */
+  area?: { sectors: 4 | 8; keep: number[] };
 }
 
 export interface DetectedColony {
@@ -47,6 +54,8 @@ export interface DetectedColony {
   /** Solo en modo halo. */
   halo?: boolean;
   haloContrast?: number;
+  /** Salió de dividir una mancha de colonias pegadas. */
+  split?: boolean;
 }
 
 export interface DetectResult {
@@ -54,13 +63,16 @@ export interface DetectResult {
   discardedSmall: number;
   discardedLarge: number;
   discardedShape: number;
+  /** Manchas de colonias pegadas que se dividieron, y colonias fuera del área de conteo. */
+  splitBlobs: number;
+  outsideArea: number;
   /** Nivel de gris típico del agar, dispersión del fondo y umbral usado. */
   agarLevel: number;
   noise: number;
   threshold: number;
 }
 
-interface Comp { area: number; sx: number; sy: number; minX: number; maxX: number; minY: number; maxY: number; sumD: number; peak: number; raw: number }
+interface Comp { area: number; sx: number; sy: number; minX: number; maxX: number; minY: number; maxY: number; sumD: number; peak: number; raw: number; sxx: number; syy: number; sxy: number }
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 
@@ -80,7 +92,7 @@ export function detectColonies(rgba: ArrayLike<number>, width: number, height: n
   const maxD = Math.max(minD * 1.5, o.maxDiameterPx);
   const polarity: Polarity = o.mode === 'halo' ? 'dark' : o.polarity ?? 'both';
   const { cx, cy } = o.circle;
-  const R = o.circle.r * (o.inset ?? 0.95);
+  const R = o.circle.r * (o.inset ?? 0.96);
 
   // 1. Máscara del círculo (y su caja, para no recorrer la imagen entera).
   const x0 = Math.max(0, Math.floor(cx - R));
@@ -124,7 +136,8 @@ export function detectColonies(rgba: ArrayLike<number>, width: number, height: n
   // 3. Fondo local en dos pasadas y umbral.
   const bw = x1 - x0 + 1;
   const bh = y1 - y0 + 1;
-  const hw = Math.max(8, Math.round(maxD * 0.8));
+  // Ventana del fondo: mayor que una colonia grande, sin perder la adaptación a sombras.
+  const hw = Math.max(8, Math.min(Math.round(maxD * 0.6), Math.round(R * 0.25)));
   const k = 7 - 5.5 * sens;
   const floor = 3 + 9 * (1 - sens);
   // Grilla del fondo: la caja del círculo ampliada hw px por lado (coordenadas virtuales).
@@ -241,7 +254,7 @@ export function detectColonies(rgba: ArrayLike<number>, width: number, height: n
         const s = y * width + x;
         if (!fg[s] || labels[s]) continue;
         const id = comps.length + 1;
-        const c: Comp = { area: 0, sx: 0, sy: 0, minX: x, maxX: x, minY: y, maxY: y, sumD: 0, peak: 0, raw: 0 };
+        const c: Comp = { area: 0, sx: 0, sy: 0, minX: x, maxX: x, minY: y, maxY: y, sumD: 0, peak: 0, raw: 0, sxx: 0, syy: 0, sxy: 0 };
         let top = 0;
         stack[top++] = s;
         labels[s] = id;
@@ -251,6 +264,7 @@ export function detectColonies(rgba: ArrayLike<number>, width: number, height: n
           const py = (p - px) / width;
           const ad = Math.abs(diff[p]!);
           c.area++; c.sx += px; c.sy += py; c.sumD += ad;
+          c.sxx += px * px; c.syy += py * py; c.sxy += px * py;
           if (ad > c.peak) c.peak = ad;
           if (Math.abs(lum[p]! - bg[p]!) > thr) c.raw++;
           if (px < c.minX) c.minX = px; if (px > c.maxX) c.maxX = px;
@@ -268,51 +282,190 @@ export function detectColonies(rgba: ArrayLike<number>, width: number, height: n
     return comps;
   };
 
-  const minArea = Math.max(3, Math.PI * (minD / 2) ** 2);
+  // Piso de 8 px: burbujas y artefactos diminutos no cuentan aunque el mínimo en mm sea chico.
+  const minArea = Math.max(8, Math.PI * (minD / 2) ** 2);
   const maxArea = Math.PI * (maxD / 2) ** 2;
-  const result: DetectResult = { colonies: [], discardedSmall: 0, discardedLarge: 0, discardedShape: 0, agarLevel: agar, noise, threshold: thr };
+  const result: DetectResult = {
+    colonies: [], discardedSmall: 0, discardedLarge: 0, discardedShape: 0, splitBlobs: 0, outsideArea: 0,
+    agarLevel: agar, noise, threshold: thr,
+  };
   const darkLabels = new Int32Array(N);
   const lightLabels = new Int32Array(N);
   const darkComps = label(fgDark, darkLabels);
   const lightComps = polarity === 'dark' ? [] : label(fgLight, lightLabels);
   const haloT = Math.max(2 * noise, 5);
 
-  const consider = (comps: Comp[], labels: Int32Array, kind: 'dark' | 'light') => {
-    comps.forEach((c, idx) => {
-      // Histéresis: la mancha crece sobre el umbral, pero necesita un núcleo 1,5 veces más contrastado.
-      // El tamaño se mide sin suavizar: el blur agranda una mota muy oscura de 1–2 px.
-      if (c.raw < minArea || c.peak < 1.5 * thr) { result.discardedSmall++; return; }
-      if (c.raw > maxArea) { result.discardedLarge++; return; }
-      const x = c.sx / c.area;
-      const y = c.sy / c.area;
-      const w = c.maxX - c.minX + 1;
-      const h = c.maxY - c.minY + 1;
-      // Anillos (p. ej. un halo claro) y formas alargadas o huecas no son colonias.
-      const hollow = labels[Math.round(y) * width + Math.round(x)] !== idx + 1;
-      if (c.area >= 12 && (hollow || c.area / (w * h) < 0.3 || Math.max(w, h) / Math.min(w, h) > 3)) { result.discardedShape++; return; }
-      const col: DetectedColony = { x, y, area: c.raw, diameter: 2 * Math.sqrt(c.raw / Math.PI), polarity: kind, contrast: c.sumD / c.area };
-      if (o.mode === 'halo') {
-        const re = col.diameter / 2;
-        const rin = re * 1.3 + 1;
-        const rout = re * 2.3 + 2;
-        const ring: number[] = [];
-        for (let yy = Math.max(y0, Math.floor(y - rout)); yy <= Math.min(y1, Math.ceil(y + rout)); yy++) {
-          for (let xx = Math.max(x0, Math.floor(x - rout)); xx <= Math.min(x1, Math.ceil(x + rout)); xx++) {
-            const q = yy * width + xx;
-            if (!mask[q] || darkLabels[q]) continue;
-            const r2 = (xx - x) ** 2 + (yy - y) ** 2;
-            if (r2 >= rin * rin && r2 <= rout * rout) ring.push(blur[q]!);
-          }
-        }
-        const local = bg[Math.round(y) * width + Math.round(x)]!;
-        col.haloContrast = ring.length ? median(ring) - local : 0;
-        col.halo = ring.length >= 8 && col.haloContrast > haloT;
-      }
-      result.colonies.push(col);
-    });
+  interface Cand { c: Comp; id: number; labels: Int32Array; kind: 'dark' | 'light' }
+  const cands: Cand[] = [];
+  const collect = (comps: Comp[], labels: Int32Array, kind: 'dark' | 'light') => comps.forEach((c, i) => {
+    // Histéresis: la mancha crece sobre el umbral, pero necesita un núcleo 1,5 veces más contrastado.
+    // El tamaño se mide sin suavizar: el blur agranda una mota muy oscura de 1–2 px.
+    if (c.raw < minArea || c.peak < 1.5 * thr) { result.discardedSmall++; return; }
+    cands.push({ c, id: i + 1, labels, kind });
+  });
+  if (polarity !== 'light') collect(darkComps, darkLabels, 'dark');
+  if (polarity !== 'dark') collect(lightComps, lightLabels, 'light');
+
+  // Anillos (p. ej. un halo claro) y formas alargadas o huecas no son colonias.
+  const shapeOk = ({ c, id, labels }: Cand) => {
+    if (c.area < 12) return true;
+    const w = c.maxX - c.minX + 1;
+    const h = c.maxY - c.minY + 1;
+    const hollow = labels[Math.round(c.sy / c.area) * width + Math.round(c.sx / c.area)] !== id;
+    return !(hollow || c.area / (w * h) < 0.3 || Math.max(w, h) / Math.min(w, h) > 3);
   };
-  if (polarity !== 'light') consider(darkComps, darkLabels, 'dark');
-  if (polarity !== 'dark') consider(lightComps, lightLabels, 'light');
+  // Área típica de una colonia aislada en esta placa (hacen falta varias para estimarla).
+  const singles = cands.filter((k) => k.c.raw <= maxArea && shapeOk(k)).map((k) => k.c.raw);
+  const medArea = singles.length >= 5 ? median(singles) : 0;
+
+  /** Divide una mancha entre sus máximos locales de contraste. Devuelve 1 parte si no hay "cuello". */
+  const split = ({ c, id, labels }: Cand): { x: number; y: number; raw: number; sumD: number; n: number }[] => {
+    const w = c.maxX - c.minX + 1;
+    const h = c.maxY - c.minY + 1;
+    const reMed = Math.sqrt(medArea / Math.PI);
+    const inside = (lx: number, ly: number) => lx >= 0 && ly >= 0 && lx < w && ly < h && labels[(ly + c.minY) * width + (lx + c.minX)] === id;
+    // Puntaje = distancia al borde de la mancha × contraste relativo. La distancia tiene un máximo
+    // en el centro de cada colonia y baja en el "cuello" entre dos colonias pegadas, aunque el
+    // contraste sea plano (colonias negras saturadas); el contraste suma los picos de intensidad
+    // cuando las colonias son abombadas.
+    const dt = new Float32Array(w * h);
+    // Sobre la máscara sin suavizar: el blur rellena el cuello entre dos colonias.
+    const sharp = (lx: number, ly: number) => {
+      const q = (ly + c.minY) * width + (lx + c.minX);
+      return inside(lx, ly) && Math.abs(lum[q]! - bg[q]!) > thr;
+    };
+    for (let ly = 0; ly < h; ly++) for (let lx = 0; lx < w; lx++) dt[ly * w + lx] = sharp(lx, ly) ? 1e9 : 0;
+    const at = (lx: number, ly: number) => (lx < 0 || ly < 0 || lx >= w || ly >= h ? 0 : dt[ly * w + lx]!);
+    for (let ly = 0; ly < h; ly++) {
+      for (let lx = 0; lx < w; lx++) {
+        const k = ly * w + lx;
+        if (!dt[k]) continue;
+        dt[k] = Math.min(dt[k]!, at(lx - 1, ly) + 1, at(lx, ly - 1) + 1, at(lx - 1, ly - 1) + Math.SQRT2, at(lx + 1, ly - 1) + Math.SQRT2);
+      }
+    }
+    for (let ly = h - 1; ly >= 0; ly--) {
+      for (let lx = w - 1; lx >= 0; lx--) {
+        const k = ly * w + lx;
+        if (!dt[k]) continue;
+        dt[k] = Math.min(dt[k]!, at(lx + 1, ly) + 1, at(lx, ly + 1) + 1, at(lx + 1, ly + 1) + Math.SQRT2, at(lx - 1, ly + 1) + Math.SQRT2);
+      }
+    }
+    const score = new Float32Array(w * h);
+    for (let ly = 0; ly < h; ly++) {
+      for (let lx = 0; lx < w; lx++) {
+        if (!inside(lx, ly)) continue;
+        score[ly * w + lx] = dt[ly * w + lx]! * (0.5 + (0.5 * Math.abs(diff[(ly + c.minY) * width + (lx + c.minX)]!)) / c.peak);
+      }
+    }
+    const peaks: { lx: number; ly: number; v: number }[] = [];
+    for (let ly = 0; ly < h; ly++) {
+      for (let lx = 0; lx < w; lx++) {
+        if (!inside(lx, ly)) continue;
+        const v = score[ly * w + lx]!;
+        let isMax = true;
+        for (let dy = -1; dy <= 1 && isMax; dy++) for (let dx = -1; dx <= 1; dx++) {
+          if ((dx || dy) && inside(lx + dx, ly + dy) && score[(ly + dy) * w + lx + dx]! > v) { isMax = false; break; }
+        }
+        if (isMax) peaks.push({ lx, ly, v });
+      }
+    }
+    peaks.sort((a, b) => b.v - a.v || a.ly - b.ly || a.lx - b.lx);
+    const sAt = (fx: number, fy: number) => (inside(Math.round(fx), Math.round(fy)) ? score[Math.round(fy) * w + Math.round(fx)]! : 0);
+    const kept: typeof peaks = [];
+    for (const pk of peaks) {
+      if (kept.length >= 4) break;
+      const separate = kept.every((k) => {
+        const d = Math.hypot(k.lx - pk.lx, k.ly - pk.ly);
+        if (d < reMed * 0.7) return false;
+        // Mismo objeto si entre ambos picos el puntaje no baja (no hay cuello).
+        let low = Infinity;
+        const steps = Math.ceil(d * 2);
+        for (let t = 1; t < steps; t++) low = Math.min(low, sAt(k.lx + ((pk.lx - k.lx) * t) / steps, k.ly + ((pk.ly - k.ly) * t) / steps));
+        return low < 0.85 * Math.min(k.v, pk.v);
+      });
+      if (separate) kept.push(pk);
+    }
+    const parts = kept.map(() => ({ x: 0, y: 0, raw: 0, sumD: 0, n: 0 }));
+    if (kept.length < 2) return [{ x: c.sx / c.area, y: c.sy / c.area, raw: c.raw, sumD: c.sumD, n: c.area }];
+    for (let ly = 0; ly < h; ly++) {
+      for (let lx = 0; lx < w; lx++) {
+        if (!inside(lx, ly)) continue;
+        let best = 0;
+        let bd = Infinity;
+        kept.forEach((k, j) => { const d = (k.lx - lx) ** 2 + (k.ly - ly) ** 2; if (d < bd) { bd = d; best = j; } });
+        const q = (ly + c.minY) * width + (lx + c.minX);
+        const pt = parts[best]!;
+        pt.x += lx + c.minX; pt.y += ly + c.minY; pt.n++; pt.sumD += Math.abs(diff[q]!);
+        if (Math.abs(lum[q]! - bg[q]!) > thr) pt.raw++;
+      }
+    }
+    return parts.map((pt) => ({ ...pt, x: pt.x / pt.n, y: pt.y / pt.n }));
+  };
+
+  const sectorOk = (x: number, y: number) => !o.area || o.area.keep.includes(sectorOf(x, y, cx, cy, o.area.sectors));
+  const emit = (x: number, y: number, raw: number, contrast: number, kind: 'dark' | 'light', isSplit: boolean) => {
+    if (!sectorOk(x, y)) { result.outsideArea++; return; }
+    const col: DetectedColony = { x, y, area: raw, diameter: 2 * Math.sqrt(raw / Math.PI), polarity: kind, contrast };
+    if (isSplit) col.split = true;
+    if (o.mode === 'halo') {
+      // Anillo de 1,3 a 2,2 radios (al menos 1,5 px de ancho), sin píxeles de otras colonias.
+      const re = col.diameter / 2;
+      const rin = re * 1.3;
+      const rout = Math.max(re * 2.2, rin + 1.5);
+      let sum = 0;
+      let n = 0;
+      for (let yy = Math.max(y0, Math.floor(y - rout)); yy <= Math.min(y1, Math.ceil(y + rout)); yy++) {
+        for (let xx = Math.max(x0, Math.floor(x - rout)); xx <= Math.min(x1, Math.ceil(x + rout)); xx++) {
+          const q = yy * width + xx;
+          if (!mask[q] || darkLabels[q]) continue;
+          const r2 = (xx - x) ** 2 + (yy - y) ** 2;
+          if (r2 >= rin * rin && r2 <= rout * rout) { sum += blur[q]!; n++; }
+        }
+      }
+      const local = bg[Math.round(y) * width + Math.round(x)]!;
+      col.haloContrast = n ? sum / n - local : 0;
+      col.halo = n >= 8 && col.haloContrast > haloT;
+    }
+    result.colonies.push(col);
+  };
+
+  /** Relación entre ejes (momentos de segundo orden): ~1 redonda, ~2 dos colonias en fila. */
+  const elongation = (c: Comp) => {
+    const mx = c.sx / c.area;
+    const my = c.sy / c.area;
+    const a = c.sxx / c.area - mx * mx;
+    const b = c.syy / c.area - my * my;
+    const d = c.sxy / c.area - mx * my;
+    const tr = (a + b) / 2;
+    const disc = Math.sqrt(Math.max(0, ((a - b) / 2) ** 2 + d * d));
+    return Math.sqrt((tr + disc) / Math.max(1e-9, tr - disc));
+  };
+  for (const k of cands) {
+    const { c } = k;
+    const ratio = medArea > 0 ? c.raw / medArea : 0;
+    if ((ratio >= 1.8 && ratio <= 4) || (ratio >= 0.8 && ratio < 1.8 && elongation(c) >= 1.5)) {
+      const parts = split(k);
+      if (parts.length >= 2) {
+        result.splitBlobs++;
+        for (const pt of parts) emit(pt.x, pt.y, pt.raw, pt.sumD / pt.n, k.kind, true);
+        continue;
+      }
+    }
+    if (c.raw > maxArea) { result.discardedLarge++; continue; }
+    if (!shapeOk(k)) { result.discardedShape++; continue; }
+    emit(c.sx / c.area, c.sy / c.area, c.raw, c.sumD / c.area, k.kind, false);
+  }
   result.colonies.sort((a, b) => a.y - b.y || a.x - b.x);
   return result;
+}
+
+/**
+ * Sector de un punto (0 = el que empieza arriba, en sentido horario, en coordenadas de imagen
+ * con y hacia abajo): la misma numeración que las grillas de cuadrantes y octantes del contador.
+ */
+export function sectorOf(x: number, y: number, cx: number, cy: number, sectors: number): number {
+  let a = Math.atan2(y - cy, x - cx) + Math.PI / 2;
+  if (a < 0) a += 2 * Math.PI;
+  if (a >= 2 * Math.PI) a -= 2 * Math.PI;
+  return Math.min(sectors - 1, Math.floor(a / ((2 * Math.PI) / sectors)));
 }

@@ -9,18 +9,18 @@ import { StepBlock } from '../../../../components/StepBlock';
 import { MathTex } from '../../../../components/MathTex';
 import { useApp } from '../../../../state/AppState';
 import { fmt } from '../../../../core/format';
-import { COUNT_PROFILES, microPlateCount, type CountProfileId, type PlateValue } from '../../../../core/microbiology/plateCount';
+import { COUNT_PROFILES, microPlateCount, type CountProfileId, type PlateFraction, type PlateValue } from '../../../../core/microbiology/plateCount';
 import { ROUNDING_LABEL, type RoundingRule } from '../../../../core/microbiology/rounding';
 import { parseLocaleNumber } from '../../../../core/microbiology/samplingPlan';
 import { ToolLayout, useCalc } from '../../shared';
 import { dilLabel, Select } from './common';
 
-interface Row { id: number; k: number; volumeMl: number | undefined; plates: string[]; cats: string[][] }
+interface Row { id: number; k: number; volumeMl: number | undefined; plates: string[]; cats: string[][]; fractions: (PlateFraction | null)[] }
 interface Cat { label: string; nPos: number | undefined; nTested: number | undefined }
 
 let rowSeq = 0;
 const newRow = (k: number, volumeMl = 1, plates = 2, cats = 2): Row => ({
-  id: ++rowSeq, k, volumeMl, plates: Array(plates).fill(''), cats: Array.from({ length: plates }, () => Array(cats).fill('')),
+  id: ++rowSeq, k, volumeMl, plates: Array(plates).fill(''), cats: Array.from({ length: plates }, () => Array(cats).fill('')), fractions: Array(plates).fill(null),
 });
 
 function parsePlate(s: string): PlateValue {
@@ -57,15 +57,17 @@ export function PlateCountTool() {
       let row = list.find((r) => r.k === h.k);
       if (!row) { row = { ...newRow(h.k, h.volumeMl, 2, nCats) }; list = [...list, row].sort((a, b) => a.k - b.k); }
       const idx = Math.min(h.plateIndex, 7);
-      const target = { ...row, volumeMl: h.volumeMl, plates: [...row.plates], cats: row.cats.map((c) => [...c]) };
-      while (target.plates.length <= idx) { target.plates.push(''); target.cats.push(Array(nCats).fill('')); }
+      const target = { ...row, volumeMl: h.volumeMl, plates: [...row.plates], cats: row.cats.map((c) => [...c]), fractions: [...row.fractions] };
+      while (target.plates.length <= idx) { target.plates.push(''); target.cats.push(Array(nCats).fill('')); target.fractions.push(null); }
+      // El conteo llega tal como se contó; el factor de área lo aplica el cálculo (y queda en el desarrollo).
+      target.fractions[idx] = h.fraction ?? null;
       target.plates[idx] = String(h.counts.reduce((s, c) => s + c, 0));
       target.cats[idx] = confirmed ? used.map((u) => String(u.c)) : target.cats[idx]!;
       return list.map((r) => (r.id === row!.id ? target : r));
     });
     if (h.volumeMl === 0.5) setSumPlates(true);
     setBenchHandoff(null);
-    notify(`Conteo cargado en ${dilLabel(h.k)}, placa ${h.plateIndex + 1}.`);
+    notify(`Conteo cargado en ${dilLabel(h.k)}, placa ${h.plateIndex + 1}${h.fraction ? ` (${h.fraction.label}: recuento estimado por fracción de placa)` : ''}.`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [benchHandoff]);
 
@@ -81,6 +83,7 @@ export function PlateCountTool() {
         k: r.k, volumeMl: r.volumeMl!,
         plates: r.plates.map(parsePlate),
         categoryCounts: r.cats.map((p) => p.map(parseCount)),
+        fractions: r.fractions,
       })),
     });
   }, [profile, matrix, rounding, mode, sumPlates, JSON.stringify(cats), JSON.stringify(rows), anyValue]);
@@ -148,7 +151,8 @@ export function PlateCountTool() {
             </div>
             <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
               {r.plates.map((p, pi) => (
-                mode === 'standard' ? (
+                <div key={pi} className="flex flex-col gap-1">
+                {mode === 'standard' ? (
                   <label key={pi} className="flex flex-col gap-1 text-[13px] text-ink-soft">Placa {pi + 1}
                     <input className="input num" inputMode="decimal" placeholder="colonias o «inc»" value={p}
                       onChange={(e) => setRow(r.id, { plates: r.plates.map((x, j) => (j === pi ? e.target.value : x)) })} />
@@ -161,12 +165,20 @@ export function PlateCountTool() {
                         value={r.cats[pi]?.[ci] ?? ''} onChange={(e) => setRow(r.id, { cats: r.cats.map((pc, j) => (j === pi ? pc.map((x, q) => (q === ci ? e.target.value : x)) : pc)) })} />
                     ))}
                   </fieldset>
-                )
+                )}
+                {r.fractions[pi] && (
+                  <span className="flex items-center gap-1 rounded bg-warn-soft px-2 py-1 text-[12px] text-warn">
+                    <span className="min-w-0 flex-1">Fracción: {r.fractions[pi]!.label}</span>
+                    <button type="button" className="font-semibold underline" aria-label={`Quitar la fracción de la placa ${pi + 1}`}
+                      onClick={() => setRow(r.id, { fractions: r.fractions.map((f, j) => (j === pi ? null : f)) })}>quitar</button>
+                  </span>
+                )}
+                </div>
               ))}
             </div>
             <div className="mt-2 flex gap-2">
-              <Button size="sm" variant="ghost" onClick={() => setRow(r.id, { plates: [...r.plates, ''], cats: [...r.cats, Array(cats.length).fill('')] })}>+ Placa</Button>
-              {r.plates.length > 1 && <Button size="sm" variant="ghost" onClick={() => setRow(r.id, { plates: r.plates.slice(0, -1), cats: r.cats.slice(0, -1) })}>− Placa</Button>}
+              <Button size="sm" variant="ghost" onClick={() => setRow(r.id, { plates: [...r.plates, ''], cats: [...r.cats, Array(cats.length).fill('')], fractions: [...r.fractions, null] })}>+ Placa</Button>
+              {r.plates.length > 1 && <Button size="sm" variant="ghost" onClick={() => setRow(r.id, { plates: r.plates.slice(0, -1), cats: r.cats.slice(0, -1), fractions: r.fractions.slice(0, -1) })}>− Placa</Button>}
             </div>
           </div>
         ))}

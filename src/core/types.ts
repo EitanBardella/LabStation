@@ -39,6 +39,7 @@ export type WarningCode =
   // Microbiología
   | 'count-estimated'
   | 'count-out-of-range'
+  | 'count-fraction'
   | 'dilution-ratio'
   | 'mpn-improbable'
   | 'mpn-calculated'

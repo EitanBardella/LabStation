@@ -23,8 +23,10 @@ export interface BenchHandoff {
   /** Placa N° (0 = primera) dentro de esa dilución. */
   plateIndex: number;
   categories: string[];
-  /** Colonias por categoría. */
+  /** Colonias por categoría (dentro del área contada). */
   counts: number[];
+  /** Si se contó una fracción de la placa: factor de área y descripción. */
+  fraction?: { factor: number; label: string };
 }
 
 export interface Toast {

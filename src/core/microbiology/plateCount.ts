@@ -45,7 +45,15 @@ export interface PlateDilution {
   plates: PlateValue[];
   /** Modo confirmación: colonias por placa y por categoría ([placa][categoría]). */
   categoryCounts?: (number | null)[][];
+  /**
+   * Placas contadas en una fracción (placas densas): el conteo de esa placa se multiplica por
+   * el factor de área (1 cuadrante ×4, 2 cuadrantes opuestos ×2, 2 octantes opuestos ×4).
+   * Alineado con las placas; null = placa completa.
+   */
+  fractions?: (PlateFraction | null)[];
 }
+
+export interface PlateFraction { factor: number; label: string }
 
 export interface MicroPlateCountInput {
   profile: CountProfileId;
@@ -82,18 +90,28 @@ const num = (x: number) => String(Number(x.toPrecision(6))).replace('.', ',');
 
 interface PlateEval { total: number; confirmed: number }
 
+const factorOf = (d: PlateDilution, i: number) => {
+  const f = d.fractions?.[i];
+  if (!f) return 1;
+  if (!(f.factor >= 1)) throw new CalcInputError('El factor de fracción de placa debe ser ≥ 1.');
+  return f.factor;
+};
+
 function evalPlates(d: PlateDilution, mode: 'standard' | 'confirmed', cats: ConfirmCategory[]): { plates: PlateEval[]; uncountable: number } {
   const plates: PlateEval[] = [];
   let uncountable = 0;
   if (mode === 'standard') {
-    for (const p of d.plates) {
-      if (p === 'incontable') { uncountable++; continue; }
-      if (p === null || !Number.isFinite(p)) continue;
+    d.plates.forEach((p, i) => {
+      if (p === 'incontable') { uncountable++; return; }
+      if (p === null || !Number.isFinite(p)) return;
       if (p < 0) throw new CalcInputError('Las colonias no pueden ser negativas.');
-      plates.push({ total: p, confirmed: p });
-    }
+      const f = factorOf(d, i);
+      plates.push({ total: p * f, confirmed: p * f });
+    });
   } else {
-    for (const row of d.categoryCounts ?? []) {
+    for (const [ri, row0] of (d.categoryCounts ?? []).entries()) {
+      const f = factorOf(d, ri);
+      const row = row0.map((v) => (v === null ? null : v * f));
       const vals = row.map((v) => (v === null || !Number.isFinite(v) ? null : v));
       if (vals.every((v) => v === null)) continue;
       let total = 0;
@@ -129,6 +147,28 @@ export function microPlateCount(input: MicroPlateCountInput): CalcResult<MicroPl
       }
     }
   }
+  // Placas contadas en una fracción del área: se escala el conteo antes de elegir la dilución.
+  const fracLabels: string[] = [];
+  for (const d of input.dilutions) {
+    d.fractions?.forEach((f, i) => {
+      if (!f || f.factor === 1) return;
+      const raw = mode === 'standard' ? d.plates[i] : d.categoryCounts?.[i]?.reduce<number>((a, v) => a + (v ?? 0), 0);
+      if (typeof raw !== 'number' || !Number.isFinite(raw)) return;
+      const total = raw * f.factor;
+      steps.push({
+        title: `Placa ${i + 1} de ${dilTxt(d.k)} contada en una fracción (${f.label})`,
+        formula: 'C = C_fracción · factor de área',
+        latex: 'C = C_{\\mathrm{fracci\\acute{o}n}} \\cdot f_{\\mathrm{\\acute{a}rea}}',
+        substitution: `C = ${num(raw)} × ${num(f.factor)}`,
+        result: num(total), unit: 'colonias', value: total,
+      });
+      fracLabels.push(`placa ${i + 1} de ${dilTxt(d.k)} (${f.label})`);
+    });
+  }
+  if (fracLabels.length > 0) {
+    warnings.push({ code: 'count-fraction', message: `Recuento estimado por fracción de placa: ${fracLabels.join('; ')}. El conteo de la fracción se multiplicó por su factor de área.` });
+  }
+
 
   const sorted = [...input.dilutions].sort((a, b) => a.k - b.k);
   for (const d of sorted) {
@@ -157,7 +197,8 @@ export function microPlateCount(input: MicroPlateCountInput): CalcResult<MicroPl
       ? { ...roundMicro(exact, rule), ...formatLimit(exact), value: exact }
       : roundMicro(exact, rule);
     const prefix = qualifier === '<' ? '< ' : qualifier === '>' ? '> ' : '';
-    const text = `${prefix}${rounded.text} ${unit}${qualifier === '~' ? ' (estimado)' : ''}`;
+    const estimated = qualifier === '~' || fracLabels.length > 0;
+    const text = `${prefix}${rounded.text} ${unit}${estimated ? (fracLabels.length > 0 && qualifier !== '~' ? ' (estimado por fracción de placa)' : ' (estimado)') : ''}`;
     const latex = `${qualifier === '<' ? '< ' : qualifier === '>' ? '> ' : ''}${rounded.latex}\\ \\mathrm{UFC/${input.matrix}}`;
     steps.push({ title, formula: formulaTex, substitution, result: num(exact), unit, value: exact, latex: formulaTex });
     if (qualifier === '=' || qualifier === '~') {

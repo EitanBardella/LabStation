@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectColonies, type DetectOptions } from '../microbiology/colonyDetect';
+import { detectColonies, sectorOf, type DetectOptions } from '../microbiology/colonyDetect';
 
 type RGB = [number, number, number];
 
@@ -138,5 +138,54 @@ describe('Detección automática de colonias', () => {
     const r = detectColonies(p.px, p.w, p.h, { ...base(p.circle), minDiameterPx: 6, maxDiameterPx: 60 });
     expect(performance.now() - t0).toBeLessThan(1000);
     expect(r.colonies.length).toBeGreaterThan(100);
+  });
+
+  it('divide dos colonias pegadas y no parte una colonia grande aislada', () => {
+    const p = plate(400, 400, [215, 200, 150], { noise: 3 });
+    const singles: [number, number][] = [[120, 110], [200, 100], [280, 110], [110, 200], [290, 200], [200, 300], [140, 290]];
+    for (const [x, y] of singles) p.disk(x, y, 6, [110, 70, 40]);
+    // Par pegado (centros a 11 px, radio 6): una sola mancha de ~2 colonias.
+    p.disk(195, 190, 6, [110, 70, 40]);
+    p.disk(206, 190, 6, [110, 70, 40]);
+    // Colonia madura grande y redonda (~3 veces el área típica): es una sola.
+    p.disk(270, 280, 10, [110, 70, 40]);
+    const r = detectColonies(p.px, p.w, p.h, base(p.circle));
+    expect(r.colonies).toHaveLength(singles.length + 2 + 1);
+    expect(r.splitBlobs).toBe(1);
+    const parts = r.colonies.filter((c) => c.split);
+    expect(parts).toHaveLength(2);
+    expect(Math.abs(parts[0]!.x - parts[1]!.x)).toBeGreaterThan(8);
+    expect(r.colonies.find((c) => Math.hypot(c.x - 270, c.y - 280) < 2)?.split).toBeUndefined();
+  });
+
+  it('numera los sectores como la grilla (0 arriba a la derecha, sentido horario)', () => {
+    expect(sectorOf(110, 90, 100, 100, 4)).toBe(0);
+    expect(sectorOf(110, 110, 100, 100, 4)).toBe(1);
+    expect(sectorOf(90, 110, 100, 100, 4)).toBe(2);
+    expect(sectorOf(90, 90, 100, 100, 4)).toBe(3);
+    expect(sectorOf(101, 50, 100, 100, 8)).toBe(0);
+    expect(sectorOf(150, 99, 100, 100, 8)).toBe(1);
+  });
+
+  it('con una fracción de placa solo informa las colonias de los sectores elegidos', () => {
+    const p = plate(400, 400, [215, 200, 150], { noise: 3 });
+    const q = [[250, 150], [260, 120], [250, 250], [150, 250], [150, 150], [130, 120]] as const; // 2 en Q1, 1 en Q2, 1 en Q3, 2 en Q4
+    for (const [x, y] of q) p.disk(x, y, 5, [110, 70, 40]);
+    const one = detectColonies(p.px, p.w, p.h, { ...base(p.circle), area: { sectors: 4, keep: [0] } });
+    expect(one.colonies).toHaveLength(2);
+    expect(one.outsideArea).toBe(4);
+    const opposite = detectColonies(p.px, p.w, p.h, { ...base(p.circle), area: { sectors: 4, keep: [0, 2] } });
+    expect(opposite.colonies).toHaveLength(3);
+  });
+
+  it('divide un par de colonias chicas aunque su área sea la de una colonia típica (es alargado)', () => {
+    const p = plate(400, 400, [215, 200, 150], { noise: 3 });
+    const singles: [number, number][] = [[120, 110], [200, 100], [280, 110], [110, 200], [290, 200], [200, 300], [140, 290]];
+    for (const [x, y] of singles) p.disk(x, y, 7, [110, 70, 40]);
+    p.disk(195, 190, 5, [110, 70, 40]);
+    p.disk(204, 190, 5, [110, 70, 40]);
+    const r = detectColonies(p.px, p.w, p.h, base(p.circle));
+    expect(r.colonies).toHaveLength(singles.length + 2);
+    expect(r.colonies.filter((c) => c.split)).toHaveLength(2);
   });
 });

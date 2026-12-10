@@ -99,4 +99,16 @@ describe('Recuento en placa', () => {
     expect(msg).toContain('35 y 29');
     expect(msg).not.toContain('Ninguna placa alcanza');
   });
+
+  it('placa contada en una fracción: el conteo se multiplica por el factor y se aclara', () => {
+    const r = microPlateCount({
+      profile: 'iso-30-300', matrix: 'g',
+      dilutions: [{ k: 1, volumeMl: 1, plates: [60, 220], fractions: [{ factor: 4, label: '1 cuadrante, ×4' }, null] }],
+    });
+    // (60·4 + 220) / 2 = 230 → 230 / 10⁻¹ = 2300
+    expect(r.value.exact).toBeCloseTo(2300);
+    expect(r.value.text).toBe('2,3×10³ UFC/g (estimado por fracción de placa)');
+    expect(r.warnings.some((w) => w.code === 'count-fraction')).toBe(true);
+    expect(r.steps.some((s) => s.substitution === 'C = 60 × 4' && s.result === '240')).toBe(true);
+  });
 });

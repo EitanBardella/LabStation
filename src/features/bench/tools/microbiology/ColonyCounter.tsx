@@ -16,8 +16,8 @@ import { detectColonies, type DetectResult } from '../../../../core/microbiology
 import { useProjectDataset } from '../../shared';
 import { dilLabel, Select } from './common';
 import {
-  CATEGORY_COLORS, countsByCategory, defaultDetect, defaultPlateMeta, detectionInput, downscaleImage, drawOverlay, exportMarkedPlate,
-  fitView, hitMark, toImage, zoomAt, type DetectSettings, type GridMode, type Mark, type PlateMeta, type View,
+  AREA_OPTIONS, CATEGORY_COLORS, NUMBER_LIMIT, areaSpec, countsByCategory, defaultDetect, defaultPlateMeta, detectionInput, downscaleImage,
+  drawOverlay, exportMarkedPlate, fitView, hitMark, toImage, zoomAt, type CountArea, type DetectSettings, type GridMode, type Mark, type PlateMeta, type View,
 } from './colonyCanvas';
 
 type Action =
@@ -26,7 +26,7 @@ type Action =
   | { type: 'clear'; removed: { mark: Mark; index: number }[] }
   | { type: 'detect'; before: Mark[] };
 
-interface DetectSummary { total: number; typical: number; atypical: number; small: number; large: number; shape: number; mode: DetectSettings['mode'] }
+interface DetectSummary { total: number; typical: number; atypical: number; small: number; large: number; shape: number; split: number; mode: DetectSettings['mode'] }
 
 /** Un solo worker por pestaña; si el navegador no los admite, se calcula en el hilo principal. */
 let worker: Worker | null | undefined;
@@ -92,6 +92,8 @@ export function ColonyCounterTool() {
   /** Tras la primera detección, mover un control vuelve a detectar solo. */
   const [live, setLive] = useState(false);
   const latestJob = useRef(0);
+  /** Marca bajo el mouse: muestra su número aunque haya muchas. */
+  const [hover, setHover] = useState(-1);
 
   // Carga la foto guardada en el TP (o la local si no hay TP).
   useEffect(() => {
@@ -143,7 +145,10 @@ export function ColonyCounterTool() {
     ctx.translate(view.tx, view.ty);
     ctx.scale(view.scale, view.scale);
     ctx.drawImage(img, 0, 0);
-    drawOverlay(ctx, meta, img.naturalWidth, img.naturalHeight, view.scale, true);
+    const countedNow = countsByCategory(meta, img.naturalWidth, img.naturalHeight).reduce((a, b) => a + b, 0);
+    // Con muchas colonias, puntos sin número; con zoom alto (≥ 3 veces el ajuste) vuelven los números.
+    const numbers = countedNow < NUMBER_LIMIT || view.scale >= 3 * fitView(img.naturalWidth, img.naturalHeight, box.w, box.h).scale;
+    drawOverlay(ctx, meta, img.naturalWidth, img.naturalHeight, view.scale, { showArea: true, numbers, hover });
     ctx.restore();
   });
 
@@ -233,7 +238,7 @@ export function ColonyCounterTool() {
       const typical = result.colonies.filter((c) => c.halo).length;
       setSummary({
         total: autos.length, typical, atypical: result.colonies.length - typical, mode: cur.detect.mode,
-        small: result.discardedSmall, large: result.discardedLarge, shape: result.discardedShape,
+        small: result.discardedSmall, large: result.discardedLarge, shape: result.discardedShape, split: result.splitBlobs,
       });
       setLive(true);
       force((n) => n + 1);
@@ -245,7 +250,7 @@ export function ColonyCounterTool() {
   }, [img, setMeta, notify]);
 
   // Detección en vivo: al mover sensibilidad, tamaño, modo o círculo, se repite (con pausa breve).
-  const detectKey = JSON.stringify([meta.detect.mode, meta.detect.polarity, meta.detect.sensitivity, meta.detect.minMm, meta.detect.plateMm, meta.circle]);
+  const detectKey = JSON.stringify([meta.detect.mode, meta.detect.polarity, meta.detect.sensitivity, meta.detect.minMm, meta.detect.plateMm, meta.circle, meta.area, meta.areaSector]);
   useEffect(() => {
     if (!live) return;
     const t = window.setTimeout(() => void detect(false), 250);
@@ -274,7 +279,18 @@ export function ColonyCounterTool() {
   };
   const onPointerMove = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     const prev = pointers.current.get(e.pointerId);
-    if (!prev) return;
+    if (!prev) {
+      // Mouse sin apretar: número de la marca de abajo.
+      if (e.pointerType === 'mouse' && img) {
+        const lp = local(e);
+        const ip = toImage(view, lp.x, lp.y);
+        const W = img.naturalWidth;
+        const H = img.naturalHeight;
+        const i = hitMark(meta.marks, ip.x, ip.y, W, H, Math.max((meta.markerSize * Math.min(W, H)) / 2, 8 / view.scale));
+        if (i !== hover) setHover(i);
+      }
+      return;
+    }
     const p = local(e);
     pointers.current.set(e.pointerId, p);
     const g = gesture.current;
@@ -358,11 +374,23 @@ export function ColonyCounterTool() {
   };
 
   // ─────────── Integración ───────────
-  const counts = countsByCategory(meta);
-  const total = meta.marks.length;
-  const caption = `Placa ${meta.plateIndex + 1} · ${dilLabel(meta.k)} · ${String(meta.volumeMl).replace('.', ',')} mL`;
+  const W = img?.naturalWidth ?? 1;
+  const H = img?.naturalHeight ?? 1;
+  const counts = countsByCategory(meta, W, H);
+  const total = counts.reduce((a, b) => a + b, 0);
+  const area = areaSpec(meta);
+  const areaOpt = AREA_OPTIONS.find((a) => a.value === meta.area) ?? AREA_OPTIONS[0]!;
+  const caption = `Placa ${meta.plateIndex + 1} · ${dilLabel(meta.k)} · ${String(meta.volumeMl).replace('.', ',')} mL${area ? ` · ${area.label}` : ''}`;
   const transfer = () => {
-    setBenchHandoff({ tool: 'plate-count', k: meta.k, volumeMl: meta.volumeMl, plateIndex: meta.plateIndex, categories: meta.categories, counts });
+    setBenchHandoff({
+      tool: 'plate-count', k: meta.k, volumeMl: meta.volumeMl, plateIndex: meta.plateIndex, categories: meta.categories, counts,
+      ...(area ? { fraction: { factor: area.factor, label: area.label } } : {}),
+    });
+  };
+  const setArea = (value: CountArea) => {
+    // La grilla acompaña al área elegida, así se ven los números de sector.
+    const grid: GridMode = value === 'octants-opposite' ? 'octants' : value === 'full' ? meta.grid : 'quadrants';
+    setMeta({ area: value, areaSector: 0, grid });
   };
   const sendPlate = async () => {
     if (!img) return;
@@ -374,9 +402,13 @@ export function ColonyCounterTool() {
           title: `Colonias ${c.label.toLowerCase()}`, formula: 'Conteo visual sobre la foto de la placa', substitution: `${c.n} colonias marcadas`,
           result: String(c.n), unit: 'colonias', value: c.n,
         })),
-        { title: 'Total de colonias en la placa', formula: 'N = Σ categorías', substitution: `N = ${counts.filter((n) => n > 0).join(' + ') || '0'}`, result: String(total), unit: 'colonias', value: total },
+        { title: area ? `Total de colonias en el área contada (${area.label.split(',')[0]})` : 'Total de colonias en la placa', formula: 'N = Σ categorías', substitution: `N = ${counts.filter((n) => n > 0).join(' + ') || '0'}`, result: String(total), unit: 'colonias', value: total },
+        ...(area ? [{
+          title: 'Total estimado en la placa (fracción de placa)', formula: 'N_placa = N_área · factor de área',
+          substitution: `N = ${total} × ${area.factor}`, result: String(total * area.factor), unit: 'colonias', value: total * area.factor,
+        }] : []),
       ];
-      await sendToAnnex('colony-count', `Conteo de colonias: ${caption}`, { k: meta.k, volumeMl: meta.volumeMl, plateIndex: meta.plateIndex, counts, categories: meta.categories }, steps, png);
+      await sendToAnnex('colony-count', `Conteo de colonias: ${caption}`, { k: meta.k, volumeMl: meta.volumeMl, plateIndex: meta.plateIndex, counts, categories: meta.categories, ...(area ? { factorArea: area.factor } : {}) }, steps, png);
     } finally {
       setBusy(false);
     }
@@ -417,6 +449,7 @@ export function ColonyCounterTool() {
                 onPointerMove={onPointerMove}
                 onPointerUp={onPointerUp}
                 onPointerCancel={onPointerUp}
+                onPointerLeave={() => setHover(-1)}
                 onKeyDown={onKey}
               />
             </div>
@@ -447,9 +480,17 @@ export function ColonyCounterTool() {
               </div>
             ))}
           </div>
-          <div className="mt-3 flex items-baseline justify-between border-t border-rule pt-3" aria-live="polite">
-            <span className="text-[15px] font-semibold text-ink">Total</span>
-            <span className="num text-[30px] font-medium text-kmno">{total}</span>
+          <div className="mt-3 flex flex-col gap-1 border-t border-rule pt-3" aria-live="polite">
+            <div className="flex items-baseline justify-between">
+              <span className="text-[15px] font-semibold text-ink">{area ? `Total en ${area.label.split(',')[0]}` : 'Total'}</span>
+              <span className="num text-[30px] font-medium text-kmno">{total}</span>
+            </div>
+            {area && (
+              <div className="flex items-baseline justify-between text-ink-soft">
+                <span className="text-[14px]">Estimado en la placa (×{area.factor})</span>
+                <span className="num text-[22px] font-medium text-ink">{total * area.factor}</span>
+              </div>
+            )}
           </div>
         </Card>
 
@@ -466,6 +507,15 @@ export function ColonyCounterTool() {
                   </label>
                 ))}
               </fieldset>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1">
+                <Field label="Área de conteo">{(id) => <Select id={id} value={meta.area} onChange={setArea} options={AREA_OPTIONS.map((a) => ({ value: a.value, label: a.label }))} />}</Field>
+                {meta.area !== 'full' && (
+                  <Field label="Sector contado">
+                    {(id) => <Select id={id} value={String(Math.min(meta.areaSector, areaOpt.picks.length - 1))} onChange={(v) => setMeta({ areaSector: Number(v) })} options={areaOpt.pickLabels.map((l, i) => ({ value: String(i), label: l }))} />}
+                  </Field>
+                )}
+              </div>
+              {area && <p className="text-[13px] text-ink-faint">Para placas densas: se cuenta solo el área resaltada (también lo que marques a mano) y el total de la placa se estima multiplicando por {area.factor}. Elegí un sector representativo.</p>}
               <Field label="Modo de medio">{(id) => <Select id={id} value={meta.detect.mode} onChange={(mode) => setDetect({ mode })} options={MODE_OPTIONS} />}</Field>
               {meta.detect.mode === 'general' ? (
                 <div className="flex flex-col gap-1">
@@ -508,6 +558,9 @@ export function ColonyCounterTool() {
                           summary.shape && `${summary.shape} por forma`,
                         ].filter(Boolean).join(', ')}.
                       </span>
+                    )}
+                    {summary.split > 0 && (
+                      <span className="text-[13px] text-ink-soft">{summary.split === 1 ? '1 mancha de colonias pegadas se dividió' : `${summary.split} manchas de colonias pegadas se dividieron`} en sus colonias.</span>
                     )}
                     <span className="text-[13px] text-ink-soft">Ajustá la sensibilidad primero (se vuelve a detectar al instante) y después corregí a mano: tocá una marca falsa para borrarla o una colonia sin marca para agregarla. Las marcas manuales se conservan.</span>
                   </div>
