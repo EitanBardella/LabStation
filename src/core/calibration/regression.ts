@@ -3,8 +3,8 @@
  * Se ajusta sobre la MEDIA de cada nivel: n = número de niveles.
  */
 import { CalcInputError, type CalcResult, type CalcStep } from '../types';
-import { fmt } from '../format';
-import { step } from '../steps';
+import { fmt, fmtLatex } from '../format';
+import { step, withTex } from '../steps';
 import { mean, sum, replicateStats, type ReplicateStats } from '../stats/descriptive';
 import { tCritical } from '../stats/studentT';
 
@@ -119,25 +119,26 @@ export function linearRegression(
   const steps: CalcStep[] = [];
   const list = (a: number[]) => a.map((v) => fmt(v)).join(', ');
   steps.push(step('Número de niveles', 'n', `n = ${n} (señal = media de réplicas de cada nivel)`, n, ''));
-  steps.push(step('Media de x', 'x̄ = Σxᵢ / n', `x̄ = (${list(x)}) / ${n}`, xBar, xu));
-  steps.push(step('Media de y', 'ȳ = Σyᵢ / n', `ȳ = (${list(y)}) / ${n}`, yBar, yu));
-  steps.push(step('Suma de cuadrados de x', 'Sxx = Σ(xᵢ − x̄)²', `Sxx = ${dx.map((d) => `(${fmt(d)})²`).join(' + ')}`, Sxx, xu ? `(${xu})²` : ''));
-  steps.push(step('Suma de productos cruzados', 'Sxy = Σ(xᵢ − x̄)(yᵢ − ȳ)', `Sxy = ${dx.map((d, i) => `(${fmt(d)})(${fmt(dy[i]!)})`).join(' + ')}`, Sxy, ''));
-  steps.push(step('Pendiente', 'm = Sxy / Sxx', `m = ${fmt(Sxy)} / ${fmt(Sxx)}`, m, xu ? `${yu ? `${yu}·` : ''}(${xu})⁻¹` : ''));
-  steps.push(step('Ordenada al origen', 'b = ȳ − m · x̄', `b = ${fmt(yBar)} − ${fmt(m)} · ${fmt(xBar)}`, b, yu));
-  steps.push(step('Suma de cuadrados de residuos', 'SSres = Σ(yᵢ − ŷᵢ)²', `SSres = ${residuals.map((e) => `(${fmt(e)})²`).join(' + ')}`, SSres, ''));
-  steps.push(step('Coeficiente de determinación', 'R² = 1 − SSres / Syy', `R² = 1 − ${fmt(SSres)} / ${fmt(Syy)}`, R2, '', { sig: 6 }));
-  steps.push(step('Coeficiente de correlación', 'r = Sxy / √(Sxx · Syy)', `r = ${fmt(Sxy)} / √(${fmt(Sxx)} · ${fmt(Syy)})`, r, '', { sig: 6 }));
-  steps.push(step('Desvío estándar residual', 's_y/x = √(SSres / (n − 2))', `s_y/x = √(${fmt(SSres)} / ${df})`, syx, yu));
-  steps.push(step('Desvío de la pendiente', 's_m = s_y/x / √Sxx', `s_m = ${fmt(syx)} / √${fmt(Sxx)}`, sm, ''));
-  steps.push(step('Desvío de la ordenada', 's_b = s_y/x · √(Σxᵢ² / (n · Sxx))', `s_b = ${fmt(syx)} · √(${fmt(sumX2)} / (${n} · ${fmt(Sxx)}))`, sb, yu));
-  steps.push(step(`t de Student (${Math.round(confidence * 100)} %, bilateral)`, 't(1 − α/2, n − 2)', `t(${fmt(1 - (1 - confidence) / 2)}, ${df})`, t, ''));
-  steps.push(step('Semiamplitud del IC de la pendiente', 'Δm = t · s_m', `Δm = ${fmt(t)} · ${fmt(sm)}  (m = ${fmt(m)} ± Δm)`, t * sm, ''));
-  steps.push(step('Semiamplitud del IC de la ordenada', 'Δb = t · s_b', `Δb = ${fmt(t)} · ${fmt(sb)}  (b = ${fmt(b)} ± Δb)`, t * sb, yu));
+  steps.push(withTex(step('Media de x', 'x̄ = Σxᵢ / n', `x̄ = (${list(x)}) / ${n}`, xBar, xu), `\\bar{x} = \\frac{\\sum x_i}{n}`));
+  steps.push(withTex(step('Media de y', 'ȳ = Σyᵢ / n', `ȳ = (${list(y)}) / ${n}`, yBar, yu), `\\bar{y} = \\frac{\\sum y_i}{n}`));
+  steps.push(withTex(step('Suma de cuadrados de x', 'Sxx = Σ(xᵢ − x̄)²', `Sxx = ${dx.map((d) => `(${fmt(d)})²`).join(' + ')}`, Sxx, xu ? `(${xu})²` : ''), `S_{xx} = \\sum (x_i - \\bar{x})^2`));
+  steps.push(withTex(step('Suma de productos cruzados', 'Sxy = Σ(xᵢ − x̄)(yᵢ − ȳ)', `Sxy = ${dx.map((d, i) => `(${fmt(d)})(${fmt(dy[i]!)})`).join(' + ')}`, Sxy, ''), `S_{xy} = \\sum (x_i - \\bar{x})(y_i - \\bar{y})`));
+  steps.push(withTex(step('Pendiente', 'm = Sxy / Sxx', `m = ${fmt(Sxy)} / ${fmt(Sxx)}`, m, xu ? `${yu ? `${yu}·` : ''}(${xu})⁻¹` : ''), `m = \\frac{S_{xy}}{S_{xx}}`));
+  steps.push(withTex(step('Ordenada al origen', 'b = ȳ − m · x̄', `b = ${fmt(yBar)} − ${fmt(m)} · ${fmt(xBar)}`, b, yu), `b = \\bar{y} - m\\,\\bar{x}`));
+  steps.push(withTex(step('Suma de cuadrados de residuos', 'SSres = Σ(yᵢ − ŷᵢ)²', `SSres = ${residuals.map((e) => `(${fmt(e)})²`).join(' + ')}`, SSres, ''), `SS_{\\mathrm{res}} = \\sum (y_i - \\hat{y}_i)^2`));
+  steps.push(withTex(step('Coeficiente de determinación', 'R² = 1 − SSres / Syy', `R² = 1 − ${fmt(SSres)} / ${fmt(Syy)}`, R2, '', { sig: 6 }), `R^2 = 1 - \\frac{SS_{\\mathrm{res}}}{S_{yy}}`));
+  steps.push(withTex(step('Coeficiente de correlación', 'r = Sxy / √(Sxx · Syy)', `r = ${fmt(Sxy)} / √(${fmt(Sxx)} · ${fmt(Syy)})`, r, '', { sig: 6 }), `r = \\frac{S_{xy}}{\\sqrt{S_{xx}\\,S_{yy}}}`));
+  steps.push(withTex(step('Desvío estándar residual', 's_y/x = √(SSres / (n − 2))', `s_y/x = √(${fmt(SSres)} / ${df})`, syx, yu), `s_{y/x} = \\sqrt{\\frac{SS_{\\mathrm{res}}}{n-2}}`));
+  steps.push(withTex(step('Desvío de la pendiente', 's_m = s_y/x / √Sxx', `s_m = ${fmt(syx)} / √${fmt(Sxx)}`, sm, ''), `s_m = \\frac{s_{y/x}}{\\sqrt{S_{xx}}}`));
+  steps.push(withTex(step('Desvío de la ordenada', 's_b = s_y/x · √(Σxᵢ² / (n · Sxx))', `s_b = ${fmt(syx)} · √(${fmt(sumX2)} / (${n} · ${fmt(Sxx)}))`, sb, yu), `s_b = s_{y/x}\\sqrt{\\frac{\\sum x_i^2}{n\\,S_{xx}}}`));
+  steps.push(withTex(step(`t de Student (${Math.round(confidence * 100)} %, bilateral)`, 't(1 − α/2, n − 2)', `t(${fmt(1 - (1 - confidence) / 2)}, ${df})`, t, ''), `t_{(1-\\alpha/2,\\;n-2)}`));
+  steps.push(withTex(step('Semiamplitud del IC de la pendiente', 'Δm = t · s_m', `Δm = ${fmt(t)} · ${fmt(sm)}  (m = ${fmt(m)} ± Δm)`, t * sm, ''), `\\Delta m = t\\,s_m`));
+  steps.push(withTex(step('Semiamplitud del IC de la ordenada', 'Δb = t · s_b', `Δb = ${fmt(t)} · ${fmt(sb)}  (b = ${fmt(b)} ± Δb)`, t * sb, yu), `\\Delta b = t\\,s_b`));
   const sSym = lodMode === 'syx' ? 's_y/x' : 's_b';
   const sVal = lodMode === 'syx' ? syx : sb;
-  steps.push(step('Límite de detección', `LOD = 3.3 · ${sSym} / m`, `LOD = 3.3 · ${fmt(sVal)} / ${fmt(m)}`, lod, xu));
-  steps.push(step('Límite de cuantificación', `LOQ = 10 · ${sSym} / m`, `LOQ = 10 · ${fmt(sVal)} / ${fmt(m)}`, loq, xu));
+  const sTex = lodMode === 'syx' ? 's_{y/x}' : 's_b';
+  steps.push(withTex(step('Límite de detección', `LOD = 3.3 · ${sSym} / m`, `LOD = 3.3 · ${fmt(sVal)} / ${fmt(m)}`, lod, xu), `\\mathrm{LOD} = \\frac{3.3\\,${sTex}}{m}`));
+  steps.push(withTex(step('Límite de cuantificación', `LOQ = 10 · ${sSym} / m`, `LOQ = 10 · ${fmt(sVal)} / ${fmt(m)}`, loq, xu), `\\mathrm{LOQ} = \\frac{10\\,${sTex}}{m}`));
 
   return {
     value: {
@@ -154,6 +155,12 @@ export function linearRegression(
 }
 
 /** Texto de la ecuación, ej. "y = 3474 x + 0.07550". */
+/** Ecuación de la recta en LaTeX: y = 2.048\\times 10^{3}\\,x + 0.001700. */
+export function equationLatex(reg: Pick<Regression, 'm' | 'b'>): string {
+  const sign = reg.b < 0 ? '-' : '+';
+  return `y = ${fmtLatex(reg.m)}\\,x ${sign} ${fmtLatex(Math.abs(reg.b))}`;
+}
+
 export function equationText(reg: Pick<Regression, 'm' | 'b'>): string {
   const sign = reg.b < 0 ? '−' : '+';
   return `y = ${fmt(reg.m)} x ${sign} ${fmt(Math.abs(reg.b))}`;

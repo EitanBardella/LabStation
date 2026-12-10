@@ -2,13 +2,14 @@
  * Orquesta la generación del informe: datos (core) + gráfico PNG (Plotly) + plantilla → .docx,
  * ejecutando docx-templates en el iframe aislado.
  */
-import type { AnnexEntry, Asset, Calibration, Project } from '../core/model';
+import type { AnnexEntry, Asset, Calibration, Project, ReportOptions } from '../core/model';
 import { analyzeCalibration } from '../core/calibration/analyze';
 import { buildReportData } from '../core/report/reportData';
 import { calibrationFigure } from '../plot/calibrationFigure';
 import { figureToPngBase64 } from '../plot/toPng';
 import { base64ToArrayBuffer, DOCX_MIME, pngSize } from '../lib/binary';
 import { renderInSandbox, type ReportImage } from './sandboxFrame';
+import { attachOmml } from './ommlData';
 
 /** Plantilla servida desde public/, bajo la subruta de publicación (BASE_URL termina en '/'). */
 export const DEFAULT_TEMPLATE_URL = `${import.meta.env.BASE_URL}templates/informe-default.docx`;
@@ -30,6 +31,8 @@ export interface GenerateInput {
   template?: Asset;
   /** Assets chart-png del proyecto (gráficos enviados al TP desde la mesada). */
   chartAssets?: Asset[];
+  /** Qué incluir; por defecto, project.reportOptions. */
+  options?: ReportOptions;
 }
 
 export interface GenerateOutput {
@@ -61,7 +64,7 @@ export async function generateReport(input: GenerateInput): Promise<GenerateOutp
     const size = pngSize(a.dataBase64) ?? { width: IMG_W_PX, height: IMG_H_PX };
     charts[a.id] = { base64: a.dataBase64, widthCm: IMG_W_CM, heightCm: (IMG_W_CM * size.height) / size.width };
   }
-  const data = buildReportData(input.project, input.annex, calib, new Set(Object.keys(charts)));
+  const data = attachOmml(buildReportData(input.project, input.annex, calib, new Set(Object.keys(charts)), input.options));
   const template = input.template ? base64ToArrayBuffer(input.template.dataBase64) : await loadDefaultTemplate();
   const out = await renderInSandbox(template, data, image, charts);
   return { blob: new Blob([out], { type: DOCX_MIME }), chartPng: image?.base64 ?? null, warnings };

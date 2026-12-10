@@ -19,6 +19,7 @@
     "@types/react-dom": "^18.3.7",
     "@types/react-plotly.js": "^2.6.4",
     "@vitejs/plugin-react": "^5.2.0",
+    "@xmldom/xmldom": "^0.9.12",
     "docx": "^9.16.2",
     "fake-indexeddb": "^6.2.9",
     "jszip": "^3.10.2",
@@ -37,11 +38,13 @@
     "dexie": "^4.4.7",
     "dexie-react-hooks": "^4.4.0",
     "docx-templates": "^4.15.1",
+    "katex": "^0.19.1",
     "mammoth": "^1.13.1",
     "pdfjs-dist": "^6.5.438",
     "plotly.js-basic-dist-min": "^4.3.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-plotly.js": "^4.1.0"
+    "react-plotly.js": "^4.1.0",
+    "temml": "^0.14.1"
   }
 }

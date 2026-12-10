@@ -18,6 +18,8 @@ export interface CalcStep {
   unit: string;
   /** Valor numérico exacto del resultado (sin redondear). */
   value: number;
+  /** Fórmula en LaTeX (para KaTeX en pantalla y OMML en el .docx). Si falta, se deriva de `formula`. */
+  latex?: string;
 }
 
 export type WarningCode =

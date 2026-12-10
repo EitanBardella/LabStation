@@ -4,7 +4,7 @@
  */
 import { CalcInputError, type CalcResult, type CalcStep, type Warning } from '../types';
 import { fmt } from '../format';
-import { step } from '../steps';
+import { step, withTex } from '../steps';
 import { linearRegression } from '../calibration/regression';
 
 /** Constantes CODATA 2018. */
@@ -52,8 +52,8 @@ export function nernst(input: NernstInput): CalcResult<NernstValue, NernstInput>
   const slope = nernstSlope(T_C);
   const E = input.E0 - (slope / input.n) * Math.log10(Q);
   steps.push(step('Temperatura absoluta', 'T = t + 273.15', `T = ${fmt(T_C)} + 273.15`, T_K, 'K'));
-  steps.push(step('Factor de Nernst', '2.303 · R · T / F', `ln(10) · ${R_GAS} J·mol⁻¹·K⁻¹ · ${fmt(T_K, { sig: 6 })} K / ${FARADAY} C·mol⁻¹`, slope, 'V', { sig: 5 }));
-  steps.push(step('Potencial de electrodo', 'E = E⁰ − (2.303·R·T / n·F) · log Q', `E = ${fmt(input.E0)} V − (${fmt(slope, { sig: 5 })} V / ${input.n}) · log(${fmt(Q)})`, E, 'V', { sig: 5 }));
+  steps.push(withTex(step('Factor de Nernst', '2.303 · R · T / F', `ln(10) · ${R_GAS} J·mol⁻¹·K⁻¹ · ${fmt(T_K, { sig: 6 })} K / ${FARADAY} C·mol⁻¹`, slope, 'V', { sig: 5 }), '\\frac{2.303\\,R\\,T}{F}'));
+  steps.push(withTex(step('Potencial de electrodo', 'E = E⁰ − (2.303·R·T / n·F) · log Q', `E = ${fmt(input.E0)} V − (${fmt(slope, { sig: 5 })} V / ${input.n}) · log(${fmt(Q)})`, E, 'V', { sig: 5 }), 'E = E^{0} - \\frac{2.303\\,R\\,T}{n\\,F}\\log Q'));
   return { value: { T_K, slope, Q, E }, inputs: input, steps, warnings: [] };
 }
 

@@ -5,6 +5,9 @@ import { useState } from 'react';
 import { Button, Field, Notice, NumberField, Tabs, TextField, EmptyState } from '../../../components/ui';
 import { Readout } from '../../../components/Readout';
 import { StepBlock } from '../../../components/StepBlock';
+import { UnitEquivalences } from '../../../components/UnitEquivalences';
+import { repo } from '../../../db/repo';
+import { useApp } from '../../../state/AppState';
 import type { CalcResult } from '../../../core/types';
 import { fmt } from '../../../core/format';
 import {
@@ -112,6 +115,13 @@ export function SolutionsTool() {
         error ? <Notice tone="bad">{error}</Notice>
           : result && unknownDef ? (
             <>
+              {(kind === 'M' || kind === 'pv' || (kind === 'ppm' && ppmBasis === 'mg/L')) && (
+                <UnitEquivalences
+                  value={result.value.values[kind === 'M' ? 'M' : kind === 'pv' ? 'pct' : 'ppm']}
+                  unit={kind === 'M' ? 'mol/L' : kind === 'pv' ? '% m/V' : 'mg/L'}
+                  Mr={kind === 'M' ? v('Mr') : undefined}
+                />
+              )}
               <StepBlock title={`${def.title}: cálculo de ${unknownDef.label.toLowerCase()}`} kind={`solution-${kind}`} inputs={{ ...result.inputs }} steps={result.steps} warnings={result.warnings} />
             </>
           ) : <EmptyState>Completá los datos conocidos y dejá vacío el que querés calcular: la lectura y el desarrollo aparecen acá.</EmptyState>
@@ -200,6 +210,9 @@ export function DilutionTool() {
         error ? <Notice tone="bad">{error}</Notice>
           : result ? (
             <>
+              {(result.value.unknown === 'C1' || result.value.unknown === 'C2') && (
+                <UnitEquivalences value={result.value[result.value.unknown]} unit={unit} />
+              )}
               <StepBlock title={`Dilución: cálculo de ${labels[result.value.unknown]}`} kind="dilution" inputs={{ ...result.inputs }} steps={result.steps} warnings={result.warnings} />
             </>
           ) : <EmptyState>Ingresá tres de las cuatro magnitudes; la que quede vacía es la incógnita.</EmptyState>
@@ -211,6 +224,7 @@ export function DilutionTool() {
 // ──────────────────────────── Batería de patrones ────────────────────────────
 
 export function BatteryTool() {
+  const { project, setView, setCalibrationFocus, notify } = useApp();
   const [mode, setMode] = useState<'aliquots' | 'targets'>('aliquots');
   const [stock, setStock] = useState<number | undefined>();
   const [unit, setUnit] = useState('mol/L');
@@ -268,6 +282,28 @@ export function BatteryTool() {
                     ))}
                   </tbody>
                 </table>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 rounded-lg border border-rule bg-card px-4 py-3">
+                <p className="min-w-[16rem] flex-1 text-[15px] text-ink-soft">
+                  Usá estas {result.value.length} concentraciones como eje X de una curva nueva; después cargás la señal medida de cada patrón.
+                </p>
+                <Button
+                  disabled={!project}
+                  title={project ? undefined : 'Creá o abrí un TP primero'}
+                  onClick={async () => {
+                    if (!project) return;
+                    const cal = await repo.createCalibration(project.id, {
+                      name: `Curva desde batería (${result.value.length} patrones)`,
+                      xUnit: unit,
+                      rows: result.value.map((m) => ({ x: m.conc, ys: [null] })),
+                    });
+                    setCalibrationFocus(cal.id);
+                    setView('calibration');
+                    notify('Curva creada con las concentraciones de la batería: cargá la señal de cada patrón.');
+                  }}
+                >
+                  Usar en Calibración
+                </Button>
               </div>
               <StepBlock title={`Batería de ${result.value.length} patrones desde solución madre ${fmt(stock!)} ${unit}`} kind="dilution-battery" inputs={{ ...result.inputs }} steps={result.steps} warnings={result.warnings} />
             </>

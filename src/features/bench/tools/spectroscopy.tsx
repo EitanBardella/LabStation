@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react';
 import { EmptyState, Field, Notice, NumberField, Tabs } from '../../../components/ui';
 import { Readout } from '../../../components/Readout';
 import { StepBlock } from '../../../components/StepBlock';
+import { UnitEquivalences } from '../../../components/UnitEquivalences';
 import { DataTable } from '../../../components/DataTable';
 import { fmt, fmtExact } from '../../../core/format';
 import { absorbanceFromT, lambertBeer, spectralScan, transmittanceFromA, type ConcUnit } from '../../../core/instrumental/spectroscopy';
@@ -55,7 +56,10 @@ export function LambertBeerTool() {
       result={
         error ? <Notice tone="bad">{error}</Notice>
           : result && u ? (
-            <StepBlock title={`Lambert-Beer: cálculo de ${names[u].toLowerCase()}`} kind="lambert-beer" inputs={{ ...result.inputs }} steps={result.steps} warnings={result.warnings} />
+            <>
+              {u === 'c' && <UnitEquivalences value={result.value.c} unit={cUnit} Mr={Mr} />}
+              <StepBlock title={`Lambert-Beer: cálculo de ${names[u].toLowerCase()}`} kind="lambert-beer" inputs={{ ...result.inputs }} steps={result.steps} warnings={result.warnings} />
+            </>
           ) : <EmptyState>Ingresá tres de las cuatro magnitudes (A, ε, b, c).</EmptyState>
       }
     />

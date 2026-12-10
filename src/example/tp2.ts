@@ -81,7 +81,7 @@ export function buildTP2(newId: () => string, nowIso = new Date().toISOString())
     {
       id: newId(), projectId, order: 2, kind: 'regression',
       title: 'Regresión lineal por mínimos cuadrados (curva de calibración KMnO4)',
-      inputs: { x: calibration.rows.map((r) => r.x), y: TP2_ABS }, steps: reg.steps, createdAt: nowIso,
+      inputs: { calibrationId: calibration.id, x: calibration.rows.map((r) => r.x), y: TP2_ABS }, steps: reg.steps, createdAt: nowIso,
     },
   ];
 

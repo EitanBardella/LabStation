@@ -39,6 +39,15 @@ export function fmt(x: number, opts: FormatOptions = {}): string {
   return applyDecimal(out.replace(/^-/, '−'), dec);
 }
 
+/** Número formateado (fmt) en LaTeX: "2.048×10⁻³" → "2.048\\times 10^{-3}". */
+export function fmtLatex(x: number, opts: FormatOptions = {}): string {
+  const SUP_REV: Record<string, string> = { '⁻': '-', '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9' };
+  return fmt(x, opts)
+    .replace(/×10([⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)/, (_, e: string) => `\\times 10^{${[...e].map((c) => SUP_REV[c] ?? c).join('')}}`)
+    .replace(/^−/, '-')
+    .replace('∞', '\\infty ');
+}
+
 /** Formatea con una cantidad fija de decimales. */
 /** Enteros exactos (conteos, λ en nm) tal cual; el resto con cifras significativas. */
 export function fmtExact(x: number, opts: FormatOptions = {}): string {

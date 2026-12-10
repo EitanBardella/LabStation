@@ -1,11 +1,17 @@
 import { useRef, useState } from 'react';
 import { Button, Modal, Notice } from '../../components/ui';
 import { parseGuide, type GuideBlock, type GuideField } from '../../core/parser/guideParser';
+import { cuatrimestreText, type GuideMeta } from '../../core/parser/guideMeta';
 import type { ProjectHeader, ProjectSections } from '../../core/model';
 
-type FieldKey = 'numero_tp' | 'titulo_tp' | GuideField;
+type HeaderKey = 'materia' | 'cuatrimestre' | 'comision' | 'numero_tp' | 'titulo_tp';
+type FieldKey = HeaderKey | GuideField;
+const isHeader = (k: FieldKey): k is HeaderKey => ['materia', 'cuatrimestre', 'comision', 'numero_tp', 'titulo_tp'].includes(k);
 
 const FIELDS: { key: FieldKey; label: string; long: boolean }[] = [
+  { key: 'materia', label: 'Materia', long: false },
+  { key: 'cuatrimestre', label: 'Cuatrimestre y año', long: false },
+  { key: 'comision', label: 'Comisión', long: false },
   { key: 'numero_tp', label: 'Número de TP', long: false },
   { key: 'titulo_tp', label: 'Título del TP', long: false },
   { key: 'objetivo', label: 'Objetivo', long: true },
@@ -14,14 +20,31 @@ const FIELDS: { key: FieldKey; label: string; long: boolean }[] = [
 ];
 
 export interface GuidePatch {
-  header: Partial<Pick<ProjectHeader, 'numero_tp' | 'titulo_tp'>>;
+  header: Partial<Pick<ProjectHeader, HeaderKey>>;
   sections: Partial<Pick<ProjectSections, GuideField>>;
 }
 
 type Draft = Record<FieldKey, { value: string; use: boolean }>;
 
-function draftFrom(b: GuideBlock): Draft {
-  const v = (key: FieldKey) => (key === 'numero_tp' ? b.numero_tp : key === 'titulo_tp' ? b.titulo_tp : b.sections[key]);
+function fieldValue(b: GuideBlock, meta: GuideMeta, key: FieldKey): string {
+  switch (key) {
+    case 'materia': return meta.materia;
+    case 'cuatrimestre': return cuatrimestreText(meta);
+    case 'comision': return meta.comision;
+    case 'numero_tp': return b.numero_tp;
+    case 'titulo_tp': return b.titulo_tp;
+    default: return b.sections[key];
+  }
+}
+
+function fieldFound(b: GuideBlock, meta: GuideMeta, key: FieldKey): boolean {
+  if (key === 'materia' || key === 'comision') return meta.found[key];
+  if (key === 'cuatrimestre') return meta.found.cuatrimestre || meta.found.anio;
+  return b.found[key];
+}
+
+function draftFrom(b: GuideBlock, meta: GuideMeta): Draft {
+  const v = (key: FieldKey) => fieldValue(b, meta, key);
   return Object.fromEntries(FIELDS.map((f) => [f.key, { value: v(f.key), use: v(f.key).trim() !== '' }])) as Draft;
 }
 
@@ -39,6 +62,7 @@ export function GuideImportModal({ open, onClose, header, sections, onApply }: {
   const [error, setError] = useState<string | null>(null);
   const [fileName, setFileName] = useState('');
   const [blocks, setBlocks] = useState<GuideBlock[]>([]);
+  const [meta, setMeta] = useState<GuideMeta | null>(null);
   const [selected, setSelected] = useState(0);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [mode, setMode] = useState<'replace' | 'append'>('replace');
@@ -54,11 +78,12 @@ export function GuideImportModal({ open, onClose, header, sections, onApply }: {
       const { text } = await extractGuideText(file);
       const parsed = parseGuide(text);
       setBlocks(parsed.blocks);
+      setMeta(parsed.meta);
       // Si el TP abierto ya tiene número, se preselecciona ese bloque
       const match = parsed.blocks.findIndex((b) => b.numero_tp && b.numero_tp === header.numero_tp.trim());
       const idx = match >= 0 ? match : 0;
       setSelected(idx);
-      setDraft(draftFrom(parsed.blocks[idx]!));
+      setDraft(draftFrom(parsed.blocks[idx]!, parsed.meta));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -66,8 +91,8 @@ export function GuideImportModal({ open, onClose, header, sections, onApply }: {
     }
   }
 
-  const choose = (i: number) => { setSelected(i); setDraft(draftFrom(blocks[i]!)); };
-  const current = (key: FieldKey) => (key === 'numero_tp' || key === 'titulo_tp' ? header[key] : sections[key]);
+  const choose = (i: number) => { setSelected(i); if (meta) setDraft(draftFrom(blocks[i]!, meta)); };
+  const current = (key: FieldKey) => (isHeader(key) ? header[key] ?? '' : sections[key]);
   const chosen = draft ? FIELDS.filter((f) => draft[f.key].use) : [];
 
   function apply() {
@@ -77,7 +102,7 @@ export function GuideImportModal({ open, onClose, header, sections, onApply }: {
       const d = draft[f.key];
       if (!d.use) continue;
       const value = d.value.trim();
-      if (f.key === 'numero_tp' || f.key === 'titulo_tp') {
+      if (isHeader(f.key)) {
         patch.header[f.key] = value;
       } else {
         const prev = sections[f.key].trim();
@@ -122,7 +147,7 @@ export function GuideImportModal({ open, onClose, header, sections, onApply }: {
 
         {draft && (
           <>
-            {blocks[selected] && !Object.entries(blocks[selected]!.found).some(([k, v]) => k !== 'numero_tp' && k !== 'titulo_tp' && v) && (
+            {blocks[selected] && !(['objetivo', 'marco_teorico', 'procedimiento'] as const).some((k) => blocks[selected]!.found[k]) && (
               <Notice tone="warn">No se reconocieron encabezados de sección (Objetivo, Marco teórico, Procedimiento…). Revisá la guía o copiá el texto a mano.</Notice>
             )}
             <div className="flex flex-col gap-3">
@@ -138,7 +163,7 @@ export function GuideImportModal({ open, onClose, header, sections, onApply }: {
                           onChange={(e) => setDraft({ ...draft, [f.key]: { ...d, use: e.target.checked } })} />
                         {f.label}
                       </label>
-                      {!blocks[selected]?.found[f.key] && <span className="text-[13px] text-warn">No encontrado en la guía</span>}
+                      {blocks[selected] && meta && !fieldFound(blocks[selected]!, meta, f.key) && <span className="text-[13px] text-warn">No encontrado en la guía</span>}
                     </header>
                     <div className={`grid gap-3 p-3 ${f.long ? 'lg:grid-cols-2' : 'sm:grid-cols-2'}`}>
                       <div className="flex flex-col gap-1">
@@ -169,7 +194,7 @@ export function GuideImportModal({ open, onClose, header, sections, onApply }: {
                   {label}
                 </label>
               ))}
-              <span className="text-[13px] text-ink-faint">El número y el título siempre se reemplazan.</span>
+              <span className="text-[13px] text-ink-faint">Los datos del encabezado (materia, cuatrimestre, comisión, número y título) siempre se reemplazan.</span>
             </fieldset>
 
             <div className="sticky bottom-0 -mx-5 -mb-5 flex flex-wrap items-center justify-end gap-2 border-t border-rule bg-card px-5 py-3">

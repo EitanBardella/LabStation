@@ -19,6 +19,8 @@ export interface ProjectHeader {
   integrantes: Member[];
   numero_tp: string;
   titulo_tp: string;
+  /** Comisión del curso (opcional: no existe en TPs creados antes de la Fase 3). */
+  comision?: string;
 }
 
 export interface ProjectSections {
@@ -37,6 +39,18 @@ export interface Project {
   lastBackupAt: string | null;
   header: ProjectHeader;
   sections: ProjectSections;
+  /** Qué incluye el informe; si falta se usan los valores por defecto (ver core/report/options). */
+  reportOptions?: ReportOptions;
+}
+
+export type ReportBlock =
+  | 'encabezado' | 'objetivo' | 'marco_teorico' | 'procedimiento' | 'resultados'
+  | 'calibracion' | 'muestras' | 'graficos' | 'conclusiones' | 'anexo';
+
+export interface ReportOptions {
+  /** Desarrollo estadístico completo (s_y/x, s_m, s_b, IC, LOD, LOQ y pasos de la regresión). */
+  fullStats: boolean;
+  blocks: Record<ReportBlock, boolean>;
 }
 
 export interface AnnexEntry {
@@ -116,7 +130,7 @@ export interface Asset {
 
 export const emptyHeader = (): ProjectHeader => ({
   materia: '', cuatrimestre: '', turno: '', fecha: '', grupo: '',
-  integrantes: [], numero_tp: '', titulo_tp: '',
+  integrantes: [], numero_tp: '', titulo_tp: '', comision: '',
 });
 
 export const emptySections = (): ProjectSections => ({

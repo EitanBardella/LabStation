@@ -41,7 +41,7 @@ export function createRepo(db: LabStationDB = defaultDb) {
       return p;
     },
 
-    async updateProject(id: string, patch: Partial<Pick<Project, 'header' | 'sections'>>): Promise<void> {
+    async updateProject(id: string, patch: Partial<Pick<Project, 'header' | 'sections' | 'reportOptions'>>): Promise<void> {
       await db.projects.update(id, { ...patch, updatedAt: now() });
     },
 
@@ -75,6 +75,25 @@ export function createRepo(db: LabStationDB = defaultDb) {
       await db.annexEntries.add(e);
       await touch(projectId);
       return e;
+    },
+
+    /**
+     * Agrega una entrada o, si es la regresión de una curva que ya está en el Anexo
+     * (mismo inputs.calibrationId), la reemplaza conservando su posición: cada curva una vez.
+     */
+    async upsertAnnexEntry(projectId: string, kind: string, title: string, inputs: Record<string, unknown>, steps: CalcStep[], chartAssetId?: string): Promise<{ entry: AnnexEntry; replaced: boolean }> {
+      const calId = kind === 'regression' && typeof inputs.calibrationId === 'string' ? inputs.calibrationId : null;
+      if (calId) {
+        const existing = await db.annexEntries.where('projectId').equals(projectId)
+          .filter((e) => e.kind === 'regression' && e.inputs.calibrationId === calId).first();
+        if (existing) {
+          const entry: AnnexEntry = { ...existing, title, inputs: toPlain(inputs), steps, createdAt: now(), ...(chartAssetId ? { chartAssetId } : {}) };
+          await db.annexEntries.put(entry);
+          await touch(projectId);
+          return { entry, replaced: true };
+        }
+      }
+      return { entry: await repo.addAnnexEntry(projectId, kind, title, inputs, steps, chartAssetId), replaced: false };
     },
 
     async deleteAnnexEntry(id: string): Promise<void> {

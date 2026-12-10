@@ -2,8 +2,9 @@
  * Parser determinista de guías de trabajos prácticos (sin red ni IA).
  * Recibe el texto plano extraído de un PDF o DOCX y detecta, para cada
  * "TRABAJO PRÁCTICO N° X", el número, el título, el objetivo, el marco
- * teórico y el procedimiento.
+ * teórico y el procedimiento; del preámbulo, la materia, el cuatrimestre, el año y la comisión.
  */
+import { parseGuideMeta, type GuideMeta } from './guideMeta';
 
 export type GuideField = 'objetivo' | 'marco_teorico' | 'procedimiento';
 
@@ -17,6 +18,8 @@ export interface GuideBlock {
 
 export interface GuideParseResult {
   blocks: GuideBlock[];
+  /** Metadatos del encabezado de la guía (comunes a todos los TPs). */
+  meta: GuideMeta;
 }
 
 const TP_HEADER = /^(?:TRABAJO\s+PR[AÁ]CTICO|T\.?\s?P\.?)\s*(?:N(?:ro)?\s*[°ºo.]*\s*)?(\d{1,2})\b\s*[:.\-–—]?\s*(.*)$/i;
@@ -24,9 +27,9 @@ const TP_HEADER = /^(?:TRABAJO\s+PR[AÁ]CTICO|T\.?\s?P\.?)\s*(?:N(?:ro)?\s*[°º
 type HeadingKind = GuideField | 'stop';
 
 const HEADINGS: { kind: HeadingKind; re: RegExp }[] = [
-  { kind: 'objetivo', re: /^objetivos?(?:\s+(?:generales?|espec[ií]ficos?|del\s+(?:trabajo\s+pr[aá]ctico|tp|pr[aá]ctico)))?/i },
+  { kind: 'objetivo', re: /^(?:objetivos?|prop[oó]sitos?)(?:\s+(?:generales?|espec[ií]ficos?|del\s+(?:trabajo\s+pr[aá]ctico|tp|pr[aá]ctico)))?/i },
   { kind: 'marco_teorico', re: /^(?:marco\s+te[oó]rico|fundamentos?(?:\s+te[oó]ricos?)?|introducci[oó]n(?:\s+te[oó]rica)?|consideraciones\s+te[oó]ricas)/i },
-  { kind: 'procedimiento', re: /^(?:desarrollo(?:\s+experimental)?|parte\s+experimental|procedimientos?(?:\s+experimental)?|t[eé]cnica(?:\s+operatoria)?|materiales\s+y\s+(?:reactivos|m[eé]todos|equipos)|materiales|aparatos(?:\s+y\s+reactivos)?|reactivos(?:\s+y\s+materiales)?|equipos(?:\s+y\s+materiales)?)/i },
+  { kind: 'procedimiento', re: /^(?:desarrollo(?:\s+experimental)?|parte\s+experimental|marcha\s+anal[ií]tica|procedimientos?(?:\s+experimental)?|t[eé]cnica(?:\s+operatoria)?|materiales\s+y\s+(?:reactivos|m[eé]todos|equipos)|materiales|aparatos(?:\s+y\s+reactivos)?|reactivos(?:\s+y\s+materiales)?|equipos(?:\s+y\s+materiales)?)/i },
   { kind: 'stop', re: /^(?:resultados|c[aá]lculos|cuestionario|bibliograf[ií]a|referencias|conclusi[oó]n(?:es)?|informe|preguntas|anexo|tratamiento\s+de\s+(?:los\s+)?datos)/i },
 ];
 
@@ -126,10 +129,12 @@ export function parseGuide(text: string): GuideParseResult {
     if (m && l.length <= 160) starts.push({ index: i, numero: m[1]!, rest: m[2]!.trim() });
   });
 
+  const meta = parseGuideMeta(lines.slice(0, starts.length ? Math.min(starts[0]!.index, 30) || 30 : 30));
+
   if (starts.length === 0) {
     const b = emptyBlock('', '');
     parseBody(lines, b);
-    return { blocks: [b] };
+    return { blocks: [b], meta };
   }
 
   const blocks: GuideBlock[] = [];
@@ -157,5 +162,5 @@ export function parseGuide(text: string): GuideParseResult {
     const prev = byNumber.get(b.numero_tp);
     if (!prev || blockScore(b) > blockScore(prev)) byNumber.set(b.numero_tp, b);
   }
-  return { blocks: [...byNumber.values()].sort((a, b) => Number(a.numero_tp) - Number(b.numero_tp)) };
+  return { blocks: [...byNumber.values()].sort((a, b) => Number(a.numero_tp) - Number(b.numero_tp)), meta };
 }

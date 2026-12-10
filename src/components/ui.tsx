@@ -20,34 +20,43 @@ export function Button({
   return <button type="button" className={`${base} ${sizes} ${variants[variant]} ${className}`} {...props} />;
 }
 
-export function Field({ label, hint, children, className = '' }: { label: string; hint?: ReactNode; children: (id: string) => ReactNode; className?: string }) {
+export function Field({ label, hint, children, className = '', mark }: { label: string; hint?: ReactNode; children: (id: string) => ReactNode; className?: string; mark?: boolean }) {
   const id = useId();
   return (
     <div className={`flex flex-col gap-1 ${className}`}>
-      <label htmlFor={id} className="label">{label}</label>
+      <label htmlFor={id} className="label">{label}{mark && <GuideMark />}</label>
       {children(id)}
       {hint && <span className="text-[13px] text-ink-faint">{hint}</span>}
     </div>
   );
 }
 
-export function TextField({ label, value, onChange, placeholder, hint, className }: {
+/** Marca de "completado desde la guía" junto a la etiqueta de un campo. */
+export function GuideMark() {
+  return <span className="ml-2 rounded-sm bg-kmno-soft px-1.5 py-0.5 text-[12.5px] font-medium text-kmno">de la guía</span>;
+}
+
+const MARKED = 'border-kmno/50 bg-kmno-soft/25';
+
+export function TextField({ label, value, onChange, placeholder, hint, className, marked }: {
   label: string; value: string; onChange: (v: string) => void; placeholder?: string; hint?: ReactNode; className?: string;
+  /** Completado automáticamente desde la guía (se muestra hasta que el usuario lo edita). */
+  marked?: boolean;
 }) {
   return (
-    <Field label={label} hint={hint} className={className}>
-      {(id) => <input id={id} className="input" value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />}
+    <Field label={label} hint={hint} className={className} mark={marked}>
+      {(id) => <input id={id} className={`input ${marked ? MARKED : ''}`} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />}
     </Field>
   );
 }
 
-export function TextArea({ label, value, onChange, rows = 4, placeholder }: {
-  label: string; value: string; onChange: (v: string) => void; rows?: number; placeholder?: string;
+export function TextArea({ label, value, onChange, rows = 4, placeholder, marked }: {
+  label: string; value: string; onChange: (v: string) => void; rows?: number; placeholder?: string; marked?: boolean;
 }) {
   return (
-    <Field label={label}>
+    <Field label={label} mark={marked}>
       {(id) => (
-        <textarea id={id} rows={rows} className="input resize-y leading-relaxed" value={value} placeholder={placeholder}
+        <textarea id={id} rows={rows} className={`input resize-y leading-relaxed ${marked ? MARKED : ''}`} value={value} placeholder={placeholder}
           onChange={(e) => onChange(e.target.value)} />
       )}
     </Field>

@@ -28,7 +28,7 @@ export function ToolLayout({ form, readout, result, title, subtitle }: {
   form: ReactNode; readout?: ReactNode; result: ReactNode; title: string; subtitle?: string;
 }) {
   return (
-    <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:items-start lg:gap-5">
+    <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:items-start lg:gap-6">
       <Card title={title} subtitle={subtitle} className="lg:row-span-2">{form}</Card>
       {readout && (
         <div className="sticky bottom-2 z-20 grid grid-cols-2 gap-2 rounded-lg bg-paper/90 p-1 shadow-[0_-4px_16px_rgb(30_36_51/0.10)] backdrop-blur lg:static lg:col-start-2 lg:bg-transparent lg:p-0 lg:shadow-none lg:backdrop-blur-none">

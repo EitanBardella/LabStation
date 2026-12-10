@@ -6,7 +6,9 @@ import { Button, Card, Field, Modal, Notice, Num, NumberInput, TextField, Warnin
 import { StepBlock } from '../../components/StepBlock';
 import type { Calibration, CalibrationSample } from '../../core/model';
 import { analyzeCalibration, type CalibrationAnalysis } from '../../core/calibration/analyze';
-import { equationText } from '../../core/calibration/regression';
+import { equationLatex, equationText } from '../../core/calibration/regression';
+import { FullStatsSwitch, useFullStats } from '../../components/FullStatsSwitch';
+import { MathTex } from '../../components/MathTex';
 import { replicateStats } from '../../core/stats/descriptive';
 import { parsePastedGrid } from '../../core/tabular/parsePaste';
 import { fmt } from '../../core/format';
@@ -16,14 +18,17 @@ import { axisTitle } from '../../report/renderDocx';
 const PlotView = lazy(() => import('../../plot/PlotView'));
 
 export function CalibrationView() {
-  const { project } = useApp();
+  const { project, calibrationFocus, setCalibrationFocus } = useApp();
   const projectId = project?.id;
   const cals = useLiveQuery(
     () => (projectId ? repo.db.calibrations.where('projectId').equals(projectId).toArray() : []),
     [projectId],
     [] as Calibration[],
   );
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(calibrationFocus);
+  useEffect(() => {
+    if (calibrationFocus) { setSelected(calibrationFocus); setCalibrationFocus(null); }
+  }, [calibrationFocus, setCalibrationFocus]);
   const current = cals.find((c) => c.id === selected) ?? cals[0];
 
   if (!project) return <Notice tone="info">Abrí o creá un TP para trabajar con curvas de calibración.</Notice>;
@@ -81,10 +86,14 @@ function CalibrationEditor({ cal }: { cal: Calibration }) {
   };
 
   const result = useMemo(() => analyzeCalibration(draft), [draft]);
+  const [fullStats] = useFullStats();
+  const varsReady = !!(draft.xLabel.trim() && draft.yLabel.trim());
+  const levels = draft.rows.filter((r) => r.x !== null && r.ys.some((y) => y !== null)).length;
 
   return (
     <div className="flex flex-col gap-6">
-      <Card title="Datos de la curva">
+      <CalStep n={1} title="Variables y unidades" done={varsReady}
+        status={varsReady ? `${axisTitle(draft.xLabel, draft.xUnit)} contra ${axisTitle(draft.yLabel, draft.yUnit)}` : 'Faltan los nombres de X o de Y'}>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <TextField className="lg:col-span-1" label="Nombre" value={draft.name} onChange={(v) => update((c) => ({ ...c, name: v }))} />
           <TextField label="Variable X" value={draft.xLabel} onChange={(v) => update((c) => ({ ...c, xLabel: v }))} />
@@ -92,26 +101,62 @@ function CalibrationEditor({ cal }: { cal: Calibration }) {
           <TextField label="Señal Y" value={draft.yLabel} onChange={(v) => update((c) => ({ ...c, yLabel: v }))} />
           <TextField label="Unidad Y" value={draft.yUnit} onChange={(v) => update((c) => ({ ...c, yUnit: v }))} placeholder="(adimensional)" />
         </div>
-      </Card>
+      </CalStep>
 
-      <DataGrid draft={draft} update={update} />
+      <DataGrid draft={draft} update={update} levels={levels} />
 
-      {result.ok ? (
-        <Results cal={draft} a={result.analysis} update={update} />
-      ) : (
-        <Notice tone="info">{result.error}. Cargá al menos 3 niveles con concentración y señal.</Notice>
-      )}
-
-      <Samples draft={draft} update={update} analysis={result.ok ? result.analysis : null} />
+      <CalStep n={3} title="Recta, R² y muestras" framed={false} done={result.ok}
+        status={result.ok ? `${equationText(result.analysis.regression)} · R² = ${fmt(result.analysis.regression.R2, { sig: 6 })}` : 'Se calcula con 3 o más niveles completos'}>
+        <div className="flex flex-col gap-6">
+          <div className="rounded-lg border border-rule bg-card px-4 py-3">
+            <FullStatsSwitch hint={fullStats
+              ? 'Se muestran y se envían al informe s_y/x, s_m, s_b, intervalos de confianza, LOD, LOQ, residuos y diagnóstico.'
+              : 'Apagado: solo la ecuación y = mx + b, R², el gráfico y las muestras interpoladas. Es el mismo ajuste del Informe.'} />
+          </div>
+          {result.ok ? (
+            <Results cal={draft} a={result.analysis} update={update} fullStats={fullStats} />
+          ) : (
+            <Notice tone="info">{result.error}. Cargá al menos 3 niveles con concentración y señal.</Notice>
+          )}
+          <Samples draft={draft} update={update} analysis={result.ok ? result.analysis : null} fullStats={fullStats} />
+        </div>
+      </CalStep>
     </div>
+  );
+}
+
+/** Paso numerado del flujo de calibración (es un proceso secuencial: 1 → 2 → 3). */
+function CalStep({ n, title, status, done, actions, framed = true, children }: {
+  n: number; title: string; status: string; done: boolean; actions?: ReactNode; framed?: boolean; children: ReactNode;
+}) {
+  const head = (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <span aria-hidden className={`num grid h-10 w-10 shrink-0 place-items-center rounded-full border-2 text-[17px] font-semibold ${done ? 'border-kmno bg-kmno text-white' : 'border-kmno/60 text-kmno'}`}>{n}</span>
+      <div className="min-w-0 flex-1">
+        <h2 className="text-[19px] font-semibold leading-tight">
+          <span className="sr-only">Paso {n}: </span>{title}
+        </h2>
+        <p className={`mt-0.5 text-[14px] ${done ? 'text-ok' : 'text-ink-soft'}`}>{done ? '✓ ' : ''}{status}</p>
+      </div>
+      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+    </div>
+  );
+  if (!framed) return <section className="flex flex-col gap-4">{head}{children}</section>;
+  return (
+    <section className="card flex flex-col gap-4 p-5">
+      {head}
+      {children}
+    </section>
   );
 }
 
 // ───────────────────────────── Grilla ─────────────────────────────
 
-function DataGrid({ draft, update }: { draft: Calibration; update: (fn: (c: Calibration) => Calibration) => void }) {
+function DataGrid({ draft, update, levels }: { draft: Calibration; update: (fn: (c: Calibration) => Calibration) => void; levels: number }) {
   const [pasteOpen, setPasteOpen] = useState(false);
   const nRep = draft.replicateColumns.length;
+  // Con una sola réplica, ȳ es el mismo valor y s, RSD e IC no existen: no se muestran esas columnas.
+  const showStats = nRep > 1;
 
   const setCell = (ri: number, ci: number | 'x', v: number | undefined) =>
     update((c) => ({
@@ -137,9 +182,11 @@ function DataGrid({ draft, update }: { draft: Calibration; update: (fn: (c: Cali
     }));
 
   return (
-    <Card
-      title="Patrones de calibración"
-      subtitle="La regresión usa la media de cada nivel (n = número de niveles). Celdas vacías se ignoran."
+    <CalStep
+      n={2}
+      title="Cargar patrones"
+      done={levels >= 3}
+      status={`${levels} ${levels === 1 ? 'nivel completo' : 'niveles completos'}${levels < 3 ? ' (mínimo 3)' : ''} · ${nRep} ${nRep === 1 ? 'réplica' : 'réplicas'} por nivel. La regresión usa la media de cada nivel; las celdas vacías se ignoran.`}
       actions={
         <>
           <Button onClick={() => setPasteOpen(true)}>Pegar desde Excel / CSV</Button>
@@ -148,35 +195,39 @@ function DataGrid({ draft, update }: { draft: Calibration; update: (fn: (c: Cali
         </>
       }
     >
-      <div className="-mx-5 -my-5 overflow-x-auto">
-        <table className="w-full min-w-[720px] text-[15px]">
+      <div className="-mx-5 -mb-5 overflow-x-auto border-t border-rule">
+        <table className={`w-full text-[15px] ${showStats ? 'min-w-[720px]' : 'min-w-[420px]'}`}>
           <thead className="border-b border-rule bg-paper-2/60">
             <tr className="text-left align-bottom">
-              <th className="label w-10 px-3 py-2">#</th>
-              <th className="label px-2 py-2">{axisTitle(draft.xLabel || 'X', draft.xUnit)}</th>
+              <th className="w-10 px-3 py-2 text-[14px] font-semibold text-ink-soft">#</th>
+              <th className="px-2 py-2 text-[14px] font-semibold text-ink-soft">{axisTitle(draft.xLabel || 'X', draft.xUnit)}</th>
               {draft.replicateColumns.map((name, ci) => (
                 <th key={ci} className="px-2 py-2">
                   <div className="flex items-center gap-1">
-                    <input aria-label={`Nombre de la columna ${ci + 1}`} className="input py-0.5! text-[13px] font-semibold" value={name}
+                    <input aria-label={`Nombre de la columna ${ci + 1}`} className="input py-0.5! text-[14px] font-semibold" value={name}
                       onChange={(e) => update((c) => ({ ...c, replicateColumns: c.replicateColumns.map((x, j) => (j === ci ? e.target.value : x)) }))} />
                     {nRep > 1 && <Button variant="danger" aria-label={`Quitar columna ${name}`} onClick={() => removeColumn(ci)}>✕</Button>}
                   </div>
                 </th>
               ))}
-              <th className="label border-l border-rule px-3 py-2 text-right">ȳ</th>
-              <th className="label px-3 py-2 text-right">s</th>
-              <th className="label px-3 py-2 text-right">RSD %</th>
-              <th className="label px-3 py-2 text-right">IC 95 %</th>
+              {showStats && (
+                <>
+                  <th className="border-l border-rule px-3 py-2 text-right text-[14px] font-semibold text-ink-soft">ȳ</th>
+                  <th className="px-3 py-2 text-right text-[14px] font-semibold text-ink-soft">s</th>
+                  <th className="px-3 py-2 text-right text-[14px] font-semibold text-ink-soft">RSD %</th>
+                  <th className="px-3 py-2 text-right text-[14px] font-semibold text-ink-soft">IC 95 %</th>
+                </>
+              )}
               <th className="w-10" />
             </tr>
           </thead>
           <tbody>
             {draft.rows.map((r, ri) => {
               const ys = r.ys.filter((v): v is number => v !== null);
-              const st = ys.length > 0 ? replicateStats(ys) : null;
+              const st = showStats && ys.length > 0 ? replicateStats(ys) : null;
               return (
                 <tr key={ri} className="border-b border-rule/60 last:border-0">
-                  <td className="num px-3 py-1 text-[13px] text-ink-faint">{ri + 1}</td>
+                  <td className="num px-3 py-1 text-[14px] text-ink-faint">{ri + 1}</td>
                   <td className="px-2 py-1">
                     <NumberInput ariaLabel={`X fila ${ri + 1}`} value={r.x ?? undefined} onChange={(v) => setCell(ri, 'x', v)} />
                   </td>
@@ -185,10 +236,14 @@ function DataGrid({ draft, update }: { draft: Calibration; update: (fn: (c: Cali
                       <NumberInput ariaLabel={`${draft.replicateColumns[ci]} fila ${ri + 1}`} value={y ?? undefined} onChange={(v) => setCell(ri, ci, v)} />
                     </td>
                   ))}
-                  <td className="border-l border-rule px-3 py-1 text-right">{st ? <Num v={st.mean} /> : null}</td>
-                  <td className="px-3 py-1 text-right">{st ? <Num v={st.s} sig={3} /> : null}</td>
-                  <td className="px-3 py-1 text-right">{st ? <Num v={st.rsd} sig={3} /> : null}</td>
-                  <td className="px-3 py-1 text-right">{st ? (typeof st.ciHalfWidth === 'number' ? <span className="num">± {fmt(st.ciHalfWidth, { sig: 3 })}</span> : <Num v={st.ciHalfWidth} />) : null}</td>
+                  {showStats && (
+                    <>
+                      <td className="border-l border-rule px-3 py-1 text-right">{st ? <Num v={st.mean} /> : null}</td>
+                      <td className="px-3 py-1 text-right">{st ? <Num v={st.s} sig={3} /> : null}</td>
+                      <td className="px-3 py-1 text-right">{st ? <Num v={st.rsd} sig={3} /> : null}</td>
+                      <td className="px-3 py-1 text-right">{st ? (typeof st.ciHalfWidth === 'number' ? <span className="num">± {fmt(st.ciHalfWidth, { sig: 3 })}</span> : <Num v={st.ciHalfWidth} />) : null}</td>
+                    </>
+                  )}
                   <td className="px-2 py-1">
                     <Button variant="danger" aria-label={`Quitar nivel ${ri + 1}`} onClick={() => update((c) => ({ ...c, rows: c.rows.filter((_, i) => i !== ri) }))}>✕</Button>
                   </td>
@@ -209,7 +264,7 @@ function DataGrid({ draft, update }: { draft: Calibration; update: (fn: (c: Cali
         }));
         setPasteOpen(false);
       }} />
-    </Card>
+    </CalStep>
   );
 }
 
@@ -242,7 +297,7 @@ function PasteModal({ open, onClose, onApply }: { open: boolean; onClose: () => 
 
 // ───────────────────────────── Resultados ─────────────────────────────
 
-function Results({ cal, a, update }: { cal: Calibration; a: CalibrationAnalysis; update: (fn: (c: Calibration) => Calibration) => void }) {
+function Results({ cal, a, update, fullStats }: { cal: Calibration; a: CalibrationAnalysis; update: (fn: (c: Calibration) => Calibration) => void; fullStats: boolean }) {
   const reg = a.regression;
   const xu = cal.xUnit;
   const yu = cal.yUnit;
@@ -271,6 +326,22 @@ function Results({ cal, a, update }: { cal: Calibration; a: CalibrationAnalysis;
             <PlotView figure={fig} />
           </Suspense>
         </Card>
+        {!fullStats ? (
+          <Card title="Recta de calibración" subtitle={`Mínimos cuadrados con ${reg.n} niveles`} className="self-start">
+            <div className="overflow-x-auto overflow-y-hidden py-2 text-[19px]">
+              <MathTex display tex={equationLatex(reg)} fallback={equationText(reg)} />
+            </div>
+            <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[16px]">
+              <dt className="text-ink-soft">Pendiente m</dt>
+              <dd className="text-right"><Num v={reg.m} />{slopeUnit && <span className="ml-1 text-[13px] text-ink-faint">{slopeUnit}</span>}</dd>
+              <dt className="text-ink-soft">Ordenada b</dt>
+              <dd className="text-right"><Num v={reg.b} />{yu && <span className="ml-1 text-[13px] text-ink-faint">{yu}</span>}</dd>
+              <dt className="text-ink-soft">R²</dt>
+              <dd className="text-right font-medium"><Num v={reg.R2} sig={6} /></dd>
+            </dl>
+            <p className="mt-4 text-[13px] text-ink-faint">Para ver s_y/x, s_m, s_b, intervalos de confianza, LOD, LOQ y residuos, activá el desarrollo estadístico completo.</p>
+          </Card>
+        ) : (
         <Card title="Regresión lineal (mínimos cuadrados)" subtitle={`n = ${reg.n} niveles · ν = ${reg.df}`} className="self-start">
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[15px]">
             {params.map(([k, v, u, sig]) => (
@@ -301,8 +372,11 @@ function Results({ cal, a, update }: { cal: Calibration; a: CalibrationAnalysis;
             </dl>
           </div>
         </Card>
+        )}
       </div>
 
+      {fullStats && (
+      <>
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <Card title="Gráfico de residuos" subtitle={`Patrón de signos: ${a.diagnostics.residualSigns}`} className="min-w-0">
           <Suspense fallback={<div className="grid h-[260px] place-items-center text-[15px] text-ink-faint">Cargando gráfico…</div>}>
@@ -326,24 +400,28 @@ function Results({ cal, a, update }: { cal: Calibration; a: CalibrationAnalysis;
       <StepBlock
         title={`Regresión lineal: ${cal.name}${a.samples.length ? ' e interpolación de muestras' : ''}`}
         kind="regression"
-        inputs={{ x: reg.x, y: reg.y, lodMode: reg.lodMode, samples: cal.samples }}
+        inputs={{ calibrationId: cal.id, x: reg.x, y: reg.y, lodMode: reg.lodMode, samples: cal.samples }}
         steps={allSteps}
         defaultOpen={false}
       />
+      </>
+      )}
     </>
   );
 }
 
 // ───────────────────────────── Muestras ─────────────────────────────
 
-function Samples({ draft, update, analysis }: { draft: Calibration; update: (fn: (c: Calibration) => Calibration) => void; analysis: CalibrationAnalysis | null }) {
+function Samples({ draft, update, analysis, fullStats }: { draft: Calibration; update: (fn: (c: Calibration) => Calibration) => void; analysis: CalibrationAnalysis | null; fullStats: boolean }) {
   const setSample = (id: string, fn: (s: CalibrationSample) => CalibrationSample) =>
     update((c) => ({ ...c, samples: c.samples.map((s) => (s.id === id ? fn(s) : s)) }));
   const xu = draft.xUnit;
   return (
     <Card
       title="Muestras problema"
-      subtitle="x0 = (ȳ0 − b)/m · s_x0 = (s_y/x/m)·√(1/M + 1/n + (ȳ0 − ȳ)²/(m²·Sxx)) · IC = x0 ± t·s_x0, todo × FD."
+      subtitle={fullStats
+        ? 'x0 = (ȳ0 − b)/m · s_x0 = (s_y/x/m)·√(1/M + 1/n + (ȳ0 − ȳ)²/(m²·Sxx)) · IC = x0 ± t·s_x0, todo × FD.'
+        : 'x0 = (ȳ0 − b)/m, multiplicado por el factor de dilución. El ± es el intervalo de confianza del 95 %.'}
       actions={<Button onClick={() => update((c) => ({ ...c, samples: [...c.samples, repo.newSample(`Muestra ${c.samples.length + 1}`)] }))}>+ Muestra</Button>}
     >
       {draft.samples.length === 0 ? (
@@ -378,10 +456,10 @@ function Samples({ draft, update, analysis }: { draft: Calibration; update: (fn:
                   <Button variant="danger" onClick={() => update((c) => ({ ...c, samples: c.samples.filter((x) => x.id !== s.id) }))}>Quitar</Button>
                 </div>
                 {it && (
-                  <div className="mt-3 grid gap-3 text-[15px] sm:grid-cols-2 lg:grid-cols-4">
+                  <div className={`mt-3 grid gap-3 text-[15px] sm:grid-cols-2 ${fullStats ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>
                     <Stat label={`ȳ0 (M = ${it.M})`} value={<Num v={it.y0} />} />
                     <Stat label="x0 en la solución medida" value={<><Num v={it.x0} /> <span className="text-[13px] text-ink-faint">± {fmt(it.ciHalfWidth)} {xu}</span></>} />
-                    <Stat label="s_x0" value={<Num v={it.sx0} unit={xu} />} />
+                    {fullStats && <Stat label="s_x0" value={<Num v={it.sx0} unit={xu} />} />}
                     <Stat strong label={`En la muestra (× ${fmt(it.dilutionFactor)})`} value={<><Num v={it.x0Original} /> <span className="text-[13px] text-ink-soft">± {fmt(it.ciHalfWidthOriginal)} {xu}</span></>} />
                   </div>
                 )}
@@ -398,7 +476,7 @@ function Samples({ draft, update, analysis }: { draft: Calibration; update: (fn:
 function Stat({ label, value, strong }: { label: string; value: ReactNode; strong?: boolean }) {
   return (
     <div className={`rounded-md px-3 py-2 ${strong ? 'bg-kmno-soft/60' : 'bg-paper-2/60'}`}>
-      <div className="label">{label}</div>
+      <div className="text-[13px] font-medium text-ink-soft">{label}</div>
       <div className="mt-0.5">{value}</div>
     </div>
   );

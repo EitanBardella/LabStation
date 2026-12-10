@@ -16,6 +16,7 @@
  */
 import docxTemplatesSource from 'docx-templates/lib/browser.js?raw';
 import type { ReportData } from '../core/report/reportData';
+import { XML_DELIM } from '../core/report/xmlLiteral';
 import { buildJsContext, type ReportImage } from './jsContext';
 
 export type { ReportImage };
@@ -27,6 +28,8 @@ interface RenderRequest {
   image: ReportImage | null;
   /** Gráficos del anexo: id del asset → imagen. */
   charts: Record<string, ReportImage>;
+  /** literalXmlDelimiter (XML crudo para ecuaciones OMML y párrafos). */
+  delim: string;
 }
 
 type RenderResponse =
@@ -58,11 +61,12 @@ const RUNNER = `
     if (ev.source !== window.parent) return;
     var msg = ev.data || {};
     if (typeof msg.id !== 'number') return;
-    var ctx = buildJsContext(msg.image || null, msg.charts || {});
+    var ctx = buildJsContext(msg.image || null, msg.charts || {}, msg.delim);
     lib.createReport({
       template: new Uint8Array(msg.template),
       data: msg.data,
       cmdDelimiter: ['{', '}'],
+      literalXmlDelimiter: msg.delim,
       additionalJsContext: ctx,
       failFast: false,
       noSandbox: true // solo dentro de este iframe aislado (ver comentario del módulo)
@@ -142,7 +146,7 @@ export async function renderInSandbox(
 ): Promise<ArrayBuffer> {
   await ensureFrame();
   const id = nextId++;
-  const req: RenderRequest = { id, template, data, image, charts };
+  const req: RenderRequest = { id, template, data, image, charts, delim: XML_DELIM };
   return new Promise<ArrayBuffer>((resolve, reject) => {
     pending.set(id, { resolve, reject });
     window.setTimeout(() => {

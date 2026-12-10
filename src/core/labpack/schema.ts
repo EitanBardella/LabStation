@@ -13,7 +13,14 @@ export const calcStepSchema = z.object({
   result: z.string(),
   unit: z.string(),
   value: z.number(),
+  latex: z.string().optional(),
 });
+
+const reportBlockFlags = z.object({
+  encabezado: z.boolean(), objetivo: z.boolean(), marco_teorico: z.boolean(), procedimiento: z.boolean(),
+  resultados: z.boolean(), calibracion: z.boolean(), muestras: z.boolean(), graficos: z.boolean(),
+  conclusiones: z.boolean(), anexo: z.boolean(),
+}).partial();
 
 export const projectSchema = z.object({
   id: z.string().min(1),
@@ -29,6 +36,7 @@ export const projectSchema = z.object({
     integrantes: z.array(z.object({ nombre: z.string(), lu: z.string() })),
     numero_tp: z.string(),
     titulo_tp: z.string(),
+    comision: z.string().optional(),
   }),
   sections: z.object({
     objetivo: z.string(),
@@ -37,6 +45,7 @@ export const projectSchema = z.object({
     resultados_discusion: z.string(),
     conclusiones: z.string(),
   }),
+  reportOptions: z.object({ fullStats: z.boolean().optional(), blocks: reportBlockFlags.optional() }).optional(),
 });
 
 export const annexEntrySchema = z.object({

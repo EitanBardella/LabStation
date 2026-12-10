@@ -140,4 +140,20 @@ describe('Dexie v2', () => {
     await b.deleteAnnexEntry(bundle.annexEntries.at(-1)!.id);
     expect(await b.db.assets.get(chart.id)).toBeUndefined();
   });
+
+  it('reenviar la regresión de una misma curva reemplaza la entrada en vez de duplicarla', async () => {
+    const repo = freshRepo();
+    const p = await repo.createProject();
+    const step = { title: 't', formula: 'f', substitution: 's', result: '1', unit: '', value: 1 };
+    await repo.addAnnexEntry(p.id, 'molarity', 'Molaridad', {}, [step]);
+    const first = await repo.upsertAnnexEntry(p.id, 'regression', 'Regresión lineal: Curva A', { calibrationId: 'cal-a' }, [step]);
+    const second = await repo.upsertAnnexEntry(p.id, 'regression', 'Regresión lineal: Curva A (v2)', { calibrationId: 'cal-a' }, [step, step]);
+    expect(first.replaced).toBe(false);
+    expect(second.replaced).toBe(true);
+    const entries = await repo.db.annexEntries.where('projectId').equals(p.id).sortBy('order');
+    expect(entries.map((e) => e.title)).toEqual(['Molaridad', 'Regresión lineal: Curva A (v2)']);
+    expect(entries[1]!.order).toBe(first.entry.order);
+    await repo.upsertAnnexEntry(p.id, 'regression', 'Regresión lineal: Curva B', { calibrationId: 'cal-b' }, [step]);
+    expect(await repo.db.annexEntries.where('projectId').equals(p.id).count()).toBe(3);
+  });
 });

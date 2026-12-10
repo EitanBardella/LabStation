@@ -5,6 +5,15 @@ import type { Project } from '../core/model';
 import type { CalcStep } from '../core/types';
 import { safeFilename } from '../lib/binary';
 
+/** Campos de un TP completados desde una guía (estado de sesión, no se persiste). */
+export interface Autofill {
+  projectId: string;
+  fileName: string;
+  fields: string[];
+}
+
+export type View = 'workspace' | 'bench' | 'calibration' | 'report' | 'help';
+
 export interface Toast {
   id: number;
   tone: 'ok' | 'bad' | 'info';
@@ -19,6 +28,16 @@ interface AppState {
   notify: (text: string, tone?: Toast['tone']) => void;
   /** chartPng: PNG en base64 del gráfico que acompaña al cálculo (se guarda como asset). */
   sendToAnnex: (kind: string, title: string, inputs: Record<string, unknown>, steps: CalcStep[], chartPng?: string) => Promise<void>;
+  /** Pantalla de inicio (hub de TPs) abierta a pedido, aunque haya un TP activo. */
+  hubOpen: boolean;
+  setHubOpen: (open: boolean) => void;
+  autofill: Autofill | null;
+  setAutofill: (a: Autofill | null) => void;
+  view: View;
+  setView: (v: View) => void;
+  /** Curva a mostrar al abrir Calibración (p. ej. recién creada desde la Mesada). */
+  calibrationFocus: string | null;
+  setCalibrationFocus: (id: string | null) => void;
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -36,6 +55,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   );
 
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [hubOpen, setHubOpen] = useState(false);
+  const [autofill, setAutofill] = useState<Autofill | null>(null);
+  const [view, setView] = useState<View>('workspace');
+  const [calibrationFocus, setCalibrationFocus] = useState<string | null>(null);
   const notify = useCallback((text: string, tone: Toast['tone'] = 'ok') => {
     const id = Date.now() + Math.random();
     setToasts((t) => [...t, { id, tone, text }]);
@@ -52,11 +75,15 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       const asset = await repo.putAsset({ projectId: project.id, kind: 'chart-png', name: `${safeFilename(title)}.png`, mime: 'image/png', dataBase64: chartPng });
       chartAssetId = asset.id;
     }
-    await repo.addAnnexEntry(project.id, kind, title, inputs, steps, chartAssetId);
-    notify(chartPng ? `Enviado al TP con su gráfico: ${title}` : `Enviado al Anexo de Cálculos: ${title}`);
+    const { replaced } = await repo.upsertAnnexEntry(project.id, kind, title, inputs, steps, chartAssetId);
+    notify(replaced ? `Actualizado en el informe (reemplaza la versión anterior): ${title}`
+      : chartPng ? `Enviado al informe con su gráfico: ${title}` : `Enviado al informe: ${title}`);
   }, [project, notify]);
 
-  const value = useMemo(() => ({ project, projects, toasts, notify, sendToAnnex }), [project, projects, toasts, notify, sendToAnnex]);
+  const value = useMemo(
+    () => ({ project, projects, toasts, notify, sendToAnnex, hubOpen, setHubOpen, autofill, setAutofill, view, setView, calibrationFocus, setCalibrationFocus }),
+    [project, projects, toasts, notify, sendToAnnex, hubOpen, autofill, view, calibrationFocus],
+  );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

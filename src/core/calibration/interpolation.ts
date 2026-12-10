@@ -7,7 +7,7 @@
  */
 import { CalcInputError, type CalcResult, type CalcStep, type Warning } from '../types';
 import { fmt } from '../format';
-import { step } from '../steps';
+import { step, withTex } from '../steps';
 import { replicateStats, type ReplicateStats } from '../stats/descriptive';
 import type { Regression } from './regression';
 
@@ -64,15 +64,15 @@ export function interpolateSample(
 
   const steps: CalcStep[] = [];
   const tag = sample.name ? `${sample.name}: ` : '';
-  steps.push(step(`${tag}Señal media`, 'ȳ0 = Σy0ᵢ / M', `ȳ0 = (${stats.values.map((v) => fmt(v)).join(' + ')}) / ${M}`, y0, opts.yUnit ?? ''));
-  steps.push(step(`${tag}Concentración interpolada`, 'x0 = (ȳ0 − b) / m', `x0 = (${fmt(y0)} − ${fmt(b)}) / ${fmt(m)}`, x0, xu));
-  steps.push(step(
+  steps.push(withTex(step(`${tag}Señal media`, 'ȳ0 = Σy0ᵢ / M', `ȳ0 = (${stats.values.map((v) => fmt(v)).join(' + ')}) / ${M}`, y0, opts.yUnit ?? ''), '\\bar{y}_0 = \\frac{\\sum y_{0,i}}{M}'));
+  steps.push(withTex(step(`${tag}Concentración interpolada`, 'x0 = (ȳ0 − b) / m', `x0 = (${fmt(y0)} − ${fmt(b)}) / ${fmt(m)}`, x0, xu), 'x_0 = \\frac{\\bar{y}_0 - b}{m}'));
+  steps.push(withTex(step(
     `${tag}Desvío de x0`,
     's_x0 = (s_y/x / m) · √(1/M + 1/n + (ȳ0 − ȳ)² / (m² · Sxx))',
     `s_x0 = (${fmt(syx)} / ${fmt(m)}) · √(1/${M} + 1/${n} + (${fmt(y0)} − ${fmt(yBar)})² / (${fmt(m)}² · ${fmt(Sxx)}))`,
     sx0, xu,
-  ));
-  steps.push(step(`${tag}Semiamplitud del IC ${Math.round(reg.confidence * 100)} % de x0`, 'Δx0 = t(0.975, n − 2) · s_x0', `Δx0 = ${fmt(t)} · ${fmt(sx0)}  (x0 = ${fmt(x0)} ± Δx0)`, hw, xu));
+  ), 's_{x_0} = \\frac{s_{y/x}}{m}\\sqrt{\\frac{1}{M} + \\frac{1}{n} + \\frac{(\\bar{y}_0 - \\bar{y})^2}{m^2\\,S_{xx}}}'));
+  steps.push(withTex(step(`${tag}Semiamplitud del IC ${Math.round(reg.confidence * 100)} % de x0`, 'Δx0 = t(0.975, n − 2) · s_x0', `Δx0 = ${fmt(t)} · ${fmt(sx0)}  (x0 = ${fmt(x0)} ± Δx0)`, hw, xu), '\\Delta x_0 = t_{(0.975,\\;n-2)}\\,s_{x_0}'));
   if (fd !== 1) {
     steps.push(step(`${tag}Concentración en la muestra original`, 'x_muestra = x0 · FD', `x_muestra = ${fmt(x0)} · ${fmt(fd)}`, x0 * fd, xu));
     steps.push(step(`${tag}Desvío en la muestra original`, 's_muestra = s_x0 · FD', `s_muestra = ${fmt(sx0)} · ${fmt(fd)}`, sx0 * fd, xu));

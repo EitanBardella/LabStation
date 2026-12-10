@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { resolveReportOptions } from '../report/options';
 import { buildReportData } from '../report/reportData';
 import { annexToText, stepToText } from '../report/annex';
 import { analyzeCalibration } from '../calibration/analyze';
@@ -33,15 +34,31 @@ describe('Datos del informe', () => {
     expect(d.tabla_calibracion).toEqual([]);
   });
 
-  it('tabla de calibración con "no aplica" para una réplica', () => {
+  it('sin réplicas: s y RSD como "—" y advertencias solo con desarrollo completo', () => {
     const r = analyzeCalibration(cal);
     if (!r.ok) throw new Error(r.error);
     const d = buildReportData(project, [], { cal, analysis: r.analysis });
     expect(d.tabla_calibracion).toHaveLength(5);
-    expect(d.tabla_calibracion[0]).toMatchObject({ nivel: '1', x: fmt(5e-5), media: '0.2120', s: 'no aplica', rsd: 'no aplica' });
+    expect(d.hay_replicas).toBe(false);
+    expect(d.tabla_calibracion[0]).toMatchObject({ nivel: '1', x: fmt(5e-5), media: '0.2120', s: '—', rsd: '—' });
     expect(d.ecuacion).toBe('y = 3474 x + 0.07550');
+    expect(d.ecuacion_latex).toBe('y = 3474\\,x + 0.07550');
     expect(d.r2).toBe('0.976047');
-    expect(d.advertencias).toContain('LOQ');
+    expect(d.advertencias).toBe('');
+    expect(d.parametros).toEqual([]);
+    const full = buildReportData(project, [], { cal, analysis: r.analysis }, undefined, resolveReportOptions({ fullStats: true }));
+    expect(full.advertencias).toContain('LOQ');
+    expect(full.parametros.map((p) => p.nombre)).toContain('Límite de detección');
+  });
+
+  it('con réplicas en algún nivel: "no aplica" donde hay una sola', () => {
+    const withReps = { ...cal, replicateColumns: ['A1', 'A2'], rows: cal.rows.map((row, i) => ({ ...row, ys: i === 0 ? [row.ys[0]!, null] : [row.ys[0]!, row.ys[0]! + 0.002] })) };
+    const r = analyzeCalibration(withReps);
+    if (!r.ok) throw new Error(r.error);
+    const d = buildReportData(project, [], { cal: withReps, analysis: r.analysis });
+    expect(d.hay_replicas).toBe(true);
+    expect(d.tabla_calibracion[0]).toMatchObject({ s: 'no aplica', rsd: 'no aplica' });
+    expect(d.tabla_calibracion[1]!.s).not.toBe('—');
   });
 
   it('annexToText ordena por "order"', () => {

@@ -4,6 +4,8 @@ import { useApp } from '../state/AppState';
 import { Button, Warnings } from './ui';
 import type { Figure } from '../plot/calibrationFigure';
 import { figureToPngBase64 } from '../plot/toPng';
+import { stepLatex } from '../core/math/formulaToLatex';
+import { MathTex } from './MathTex';
 
 /** Desarrollo paso a paso: fórmula → reemplazo → resultado, con envío al Anexo. */
 export function StepList({ steps }: { steps: CalcStep[] }) {
@@ -14,7 +16,7 @@ export function StepList({ steps }: { steps: CalcStep[] }) {
           <span className="num pt-0.5 text-[13px] text-ink-faint">{i + 1}.</span>
           <div className="min-w-0">
             <div className="text-[13px] font-medium text-ink-soft">{s.title}</div>
-            <div className="mt-1 text-[15px] text-ink">{s.formula}</div>
+            <div className="mt-1 overflow-x-auto overflow-y-hidden py-1 text-[16px] text-ink"><MathTex tex={stepLatex(s)} fallback={s.formula} /></div>
             <div className="mt-0.5 break-words text-[15px] text-ink-soft">
               {s.substitution} <span className="text-ink">=</span>{' '}
               <strong className="num font-medium text-kmno">{s.result}</strong>
@@ -52,7 +54,7 @@ export function StepBlock({ title, kind, inputs, steps, warnings = [], defaultOp
           size="lg"
           variant="primary"
           disabled={busy || steps.length === 0}
-          title={project ? `Agregar al Anexo de “${project.header.titulo_tp || 'TP sin título'}”` : 'Creá o abrí un TP primero'}
+          title={project ? `Agregar al anexo de cálculos de “${project.header.titulo_tp || 'TP sin título'}”` : 'Creá o abrí un TP primero'}
           onClick={async () => {
             setBusy(true);
             try {
@@ -63,7 +65,7 @@ export function StepBlock({ title, kind, inputs, steps, warnings = [], defaultOp
             }
           }}
         >
-          {busy ? 'Enviando…' : chart ? 'Enviar al TP con el gráfico' : 'Enviar al Anexo de Cálculos del TP'}
+          {busy ? 'Enviando…' : chart ? 'Enviar al informe con el gráfico' : 'Enviar al informe'}
         </Button>
       </div>
       {open && (

@@ -12,3 +12,6 @@ export function step(
 ): CalcStep {
   return { title, formula, substitution, result: fmt(value, opts), unit, value };
 }
+
+/** Agrega la fórmula en LaTeX a un paso (para KaTeX y OMML). */
+export const withTex = (s: CalcStep, latex: string): CalcStep => ({ ...s, latex });

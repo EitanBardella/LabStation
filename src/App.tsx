@@ -1,20 +1,20 @@
-import { useState } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
-import { AppStateProvider, useApp } from './state/AppState';
+import { AppStateProvider, useApp, type View } from './state/AppState';
 import { ProjectBar } from './features/workspace/ProjectBar';
 import { WorkspaceView } from './features/workspace/WorkspaceView';
 import { BenchView } from './features/bench/BenchView';
 import { CalibrationView } from './features/calibration/CalibrationView';
 import { ReportView } from './features/report/ReportView';
+import { HubView } from './features/hub/HubView';
+import { HelpView } from './features/help/HelpView';
 import { Button, Tabs } from './components/ui';
-
-type View = 'workspace' | 'bench' | 'calibration' | 'report';
 
 const VIEWS: { id: View; label: string }[] = [
   { id: 'workspace', label: 'Trabajo práctico' },
   { id: 'bench', label: 'Mesada' },
   { id: 'calibration', label: 'Calibración' },
   { id: 'report', label: 'Informe' },
+  { id: 'help', label: 'Ayuda' },
 ];
 
 export default function App() {
@@ -26,13 +26,15 @@ export default function App() {
 }
 
 function Shell() {
-  const [view, setView] = useState<View>('workspace');
+  const { view, setView, project, hubOpen, setHubOpen } = useApp();
+  // Sin TP activo (o al tocar "Nuevo TP") se muestra la pantalla de inicio; Ayuda siempre está disponible.
+  const showHub = view !== 'help' && (project === null || hubOpen);
   return (
     <div className="notebook-bg min-h-dvh">
       <header className="border-b border-rule bg-card">
-        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-3 px-4 pt-3 sm:px-6">
+        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 pt-3 sm:px-6">
           <div className="flex items-center gap-3">
-            <img src="./favicon.svg" alt="" className="h-9 w-9" />
+            <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="h-9 w-9" />
             <div>
               <h1 className="text-[21px] font-semibold leading-tight tracking-tight">LabStation</h1>
               <p className="text-[13px] text-ink-soft">Trabajos prácticos de laboratorio, sin conexión</p>
@@ -40,17 +42,22 @@ function Shell() {
           </div>
           <ProjectBar />
         </div>
-        <nav aria-label="Secciones" className="mx-auto mt-2 max-w-[1400px] px-4 sm:px-6">
-          <Tabs tabs={VIEWS} value={view} onChange={setView} />
+        <nav aria-label="Secciones" className="mx-auto mt-2 max-w-[1600px] px-4 sm:px-6">
+          <Tabs tabs={VIEWS} value={showHub ? ('' as View) : view} onChange={(v) => { setHubOpen(false); setView(v); }} />
         </nav>
       </header>
-      <main className="mx-auto max-w-[1400px] px-4 py-5 sm:px-6 sm:py-6">
-        {view === 'workspace' && <WorkspaceView />}
-        {view === 'bench' && <BenchView />}
-        {view === 'calibration' && <CalibrationView />}
-        {view === 'report' && <ReportView />}
+      <main className="mx-auto max-w-[1600px] px-4 py-5 sm:px-6 sm:py-6">
+        {showHub ? <HubView /> : (
+          <>
+            {view === 'workspace' && <WorkspaceView />}
+            {view === 'bench' && <BenchView />}
+            {view === 'calibration' && <CalibrationView />}
+            {view === 'report' && <ReportView />}
+            {view === 'help' && <HelpView />}
+          </>
+        )}
       </main>
-      <footer className="mx-auto max-w-[1400px] px-4 pb-8 text-[13px] text-ink-faint sm:px-6">
+      <footer className="mx-auto max-w-[1600px] px-4 pb-8 text-[13px] text-ink-faint sm:px-6">
         LabStation v{__APP_VERSION__}. Los cálculos se hacen en este dispositivo con fórmulas deterministas y los datos se guardan solo en este navegador.
       </footer>
       <Toasts />

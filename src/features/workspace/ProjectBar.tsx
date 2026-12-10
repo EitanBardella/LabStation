@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { repo, newId } from '../../db/repo';
 import { useApp } from '../../state/AppState';
 import { Button, Modal, Notice } from '../../components/ui';
@@ -9,7 +9,7 @@ import type { Project } from '../../core/model';
 
 const rtf = new Intl.RelativeTimeFormat('es', { numeric: 'auto' });
 
-function relative(iso: string, now: number): string {
+export function relative(iso: string, now: number): string {
   const diff = (new Date(iso).getTime() - now) / 1000;
   const abs = Math.abs(diff);
   if (abs < 60) return rtf.format(Math.round(diff), 'second');
@@ -48,10 +48,8 @@ function BackupIndicator({ project }: { project: Project }) {
 }
 
 export function ProjectBar() {
-  const { project, projects, notify } = useApp();
-  const fileRef = useRef<HTMLInputElement>(null);
-  const [conflict, setConflict] = useState<ProjectBundle | null>(null);
-  const [importErrors, setImportErrors] = useState<string[] | null>(null);
+  const { project, projects, notify, setHubOpen } = useApp();
+  const labpack = useLabpackImport();
 
   async function exportPack() {
     if (!project) return;
@@ -61,10 +59,39 @@ export function ProjectBar() {
     notify(`Respaldo exportado: ${name}`);
   }
 
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <label className="sr-only" htmlFor="project-select">Trabajo práctico activo</label>
+      <select
+        id="project-select"
+        className="input max-w-72"
+        value={project?.id ?? ''}
+        onChange={(e) => { setHubOpen(false); void repo.setActiveProject(e.target.value || null); }}
+      >
+        {!project && <option value="">— Ningún TP abierto —</option>}
+        {projects.map((p) => <option key={p.id} value={p.id}>{projectLabel(p)}</option>)}
+      </select>
+      <Button onClick={() => setHubOpen(true)}>Nuevo TP</Button>
+      <span className="mx-1 hidden h-5 w-px bg-rule md:block" aria-hidden />
+      <Button variant="primary" disabled={!project} onClick={exportPack}>Exportar .labpack</Button>
+      <Button onClick={labpack.open}>Importar .labpack</Button>
+      {labpack.element}
+      {project && <BackupIndicator project={project} />}
+    </div>
+  );
+}
+
+/** Importar un .labpack (selector de archivo + resolución de conflictos), reutilizable. */
+export function useLabpackImport(onImported?: () => void): { open: () => void; element: ReactNode } {
+  const { notify } = useApp();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [conflict, setConflict] = useState<ProjectBundle | null>(null);
+  const [importErrors, setImportErrors] = useState<string[] | null>(null);
+
   async function importFile(file: File) {
     const text = await file.text();
     const r = await repo.importLabpackText(text);
-    if (r.ok === true) notify('TP importado correctamente.');
+    if (r.ok === true) { notify('TP importado correctamente.'); onImported?.(); }
     else if (r.ok === 'conflict') setConflict(r.bundle);
     else setImportErrors(r.errors);
   }
@@ -74,40 +101,23 @@ export function ProjectBar() {
     await repo.importBundle(conflict, mode);
     setConflict(null);
     notify(mode === 'replace' ? 'TP reemplazado con el contenido del archivo.' : 'TP importado como copia.');
+    onImported?.();
   }
 
-  const loadExample = useLoadExample();
-
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <label className="sr-only" htmlFor="project-select">Trabajo práctico activo</label>
-      <select
-        id="project-select"
-        className="input max-w-72"
-        value={project?.id ?? ''}
-        onChange={(e) => repo.setActiveProject(e.target.value || null)}
-      >
-        {!project && <option value="">— Ningún TP abierto —</option>}
-        {projects.map((p) => <option key={p.id} value={p.id}>{projectLabel(p)}</option>)}
-      </select>
-      <Button onClick={() => repo.createProject()}>Nuevo TP</Button>
-      <Button onClick={loadExample} title="Carga el TP2 con los datos de la consigna">Cargar ejemplo TP2</Button>
-      <span className="mx-1 hidden h-5 w-px bg-rule md:block" aria-hidden />
-      <Button variant="primary" disabled={!project} onClick={exportPack}>Exportar .labpack</Button>
-      <Button onClick={() => fileRef.current?.click()}>Importar .labpack</Button>
+  const element = (
+    <>
       <input
         ref={fileRef}
         type="file"
         accept=".labpack,application/json"
         className="hidden"
+        aria-label="Archivo .labpack"
         onChange={(e) => {
           const f = e.target.files?.[0];
           e.target.value = '';
           if (f) void importFile(f);
         }}
       />
-      {project && <BackupIndicator project={project} />}
-
       <Modal open={conflict !== null} title="Este TP ya existe en este dispositivo" onClose={() => setConflict(null)}>
         <p className="text-[15px] text-ink-soft">
           El archivo contiene <strong className="text-ink">{conflict ? projectLabel(conflict.project) : ''}</strong>, que ya está guardado acá.
@@ -119,21 +129,23 @@ export function ProjectBar() {
           <Button variant="primary" onClick={() => resolveConflict('replace')}>Reemplazar local</Button>
         </div>
       </Modal>
-
       <Modal open={importErrors !== null} title="No se pudo importar el archivo" onClose={() => setImportErrors(null)}>
         <Notice tone="bad">El archivo no es un .labpack válido. No se modificó nada.</Notice>
         <ul className="num mt-3 max-h-60 list-disc overflow-auto pl-5 text-[13px] text-ink-soft">
           {importErrors?.map((e, i) => <li key={i}>{e}</li>)}
         </ul>
       </Modal>
-    </div>
+    </>
   );
+  return { open: () => fileRef.current?.click(), element };
 }
 
 /** Carga el ejemplo TP2 (datos de la consigna y barrido real) como TP activo. */
 export function useLoadExample() {
-  const { notify } = useApp();
+  const { notify, setHubOpen, setView } = useApp();
   return async () => {
+    setHubOpen(false);
+    setView('workspace');
     const tp2 = buildTP2(newId);
     await repo.importBundle({ project: tp2.project, annexEntries: tp2.annexEntries, calibrations: [tp2.calibration], assets: [], datasets: [tp2.spectrum] }, 'replace');
     notify('Ejemplo TP2 (Espectroscopía UV-Vis KMnO4) cargado.');
