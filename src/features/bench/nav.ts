@@ -1,11 +1,12 @@
-/** Navegación de la mesada: 4 categorías, cada una con sus herramientas. */
-export type CategoryId = 'solutions' | 'uvvis' | 'chrom' | 'electro';
+/** Navegación de la mesada: 5 categorías, cada una con sus herramientas. */
+export type CategoryId = 'solutions' | 'uvvis' | 'chrom' | 'electro' | 'micro';
 
 export type ToolId =
   | 'solutions' | 'concentrated' | 'dilution' | 'battery' | 'cascade' | 'standardization'
   | 'lambert-beer' | 'transmittance' | 'scan'
   | 'tlc' | 'efficiency' | 'separation' | 'symmetry' | 'quantification'
-  | 'nernst' | 'titration';
+  | 'nernst' | 'titration'
+  | 'colonies' | 'plate-count' | 'mpn' | 'sampling';
 
 export interface Category {
   id: CategoryId;
@@ -49,6 +50,15 @@ export const CATEGORIES: Category[] = [
     tools: [
       { id: 'nernst', label: 'Ecuación de Nernst' },
       { id: 'titration', label: 'Curva de titulación' },
+    ],
+  },
+  {
+    id: 'micro', label: 'Microbiología de alimentos', short: 'Microbiología',
+    tools: [
+      { id: 'colonies', label: 'Contador visual de colonias' },
+      { id: 'plate-count', label: 'Recuento en placa (UFC)' },
+      { id: 'mpn', label: 'Número Más Probable (NMP)' },
+      { id: 'sampling', label: 'Planes de muestreo y criterios CAA' },
     ],
   },
 ];

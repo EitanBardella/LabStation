@@ -177,6 +177,10 @@ export function createRepo(db: LabStationDB = defaultDb) {
       return a;
     },
 
+    async getAsset(id: string): Promise<Asset | undefined> {
+      return db.assets.get(id);
+    },
+
     async deleteAsset(id: string): Promise<void> {
       await db.assets.delete(id);
     },

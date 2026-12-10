@@ -4,7 +4,7 @@
  */
 import type { ZodIssue } from 'zod';
 import type { AnnexEntry, Asset, Calibration, Dataset, Project } from '../model';
-import { LABPACK_FORMAT, LABPACK_SCHEMA_VERSION, labpackV2Schema } from './schema';
+import { LABPACK_FORMAT, LABPACK_SCHEMA_VERSION, labpackV3Schema } from './schema';
 
 export interface ProjectBundle {
   project: Project;
@@ -54,6 +54,8 @@ export type ParseResult =
 const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string, unknown>> = {
   // v1 → v2: no había datasets ni gráficos asociados a entradas del anexo.
   1: (raw) => ({ ...raw, schemaVersion: 2, datasets: [] }),
+  // v2 → v3: solo se amplían los tipos de dataset (Microbiología); los datos v2 son válidos tal cual.
+  2: (raw) => ({ ...raw, schemaVersion: 3 }),
 };
 
 function issueToText(i: ZodIssue): string {
@@ -92,7 +94,7 @@ export function parseLabpack(text: string): ParseResult {
     obj = migrate(obj);
     v++;
   }
-  const parsed = labpackV2Schema.safeParse(obj);
+  const parsed = labpackV3Schema.safeParse(obj);
   if (!parsed.success) {
     return { ok: false, errors: parsed.error.issues.slice(0, 20).map(issueToText) };
   }
@@ -120,6 +122,10 @@ export function remapIds(bundle: ProjectBundle, newId: () => string): ProjectBun
       samples: c.samples.map((s) => ({ ...s, id: newId() })),
     })),
     assets: bundle.assets.map((a) => ({ ...a, id: assetIds.get(a.id)!, projectId: pid })),
-    datasets: (bundle.datasets ?? []).map((d) => ({ ...d, id: newId(), projectId: pid })),
+    datasets: (bundle.datasets ?? []).map((d) => {
+      const img = d.meta.imageAssetId;
+      const meta = typeof img === 'string' && assetIds.has(img) ? { ...d.meta, imageAssetId: assetIds.get(img)! } : d.meta;
+      return { ...d, id: newId(), projectId: pid, meta };
+    }),
   };
 }

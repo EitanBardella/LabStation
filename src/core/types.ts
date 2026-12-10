@@ -35,7 +35,16 @@ export type WarningCode =
   | 'non-monotonic'
   | 'no-crossing'
   | 'absorbance-range'
-  | 'low-resolution';
+  | 'low-resolution'
+  // Microbiología
+  | 'count-estimated'
+  | 'count-out-of-range'
+  | 'dilution-ratio'
+  | 'mpn-improbable'
+  | 'mpn-calculated'
+  | 'ci-unavailable'
+  | 'plan-indeterminate'
+  | 'plan-informative';
 
 export interface Warning {
   code: WarningCode;

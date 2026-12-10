@@ -37,7 +37,7 @@ describe('.labpack: ida y vuelta', () => {
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     expect(parsed.pack).toEqual(pack);
-    expect(parsed.pack.schemaVersion).toBe(2);
+    expect(parsed.pack.schemaVersion).toBe(3);
     expect(parsed.pack.project.lastBackupAt).toBe('2026-12-08T12:00:00.000Z');
     expect(parsed.pack.annexEntries.map((e) => e.id)).toEqual(['a1', 'a2']);
     expect(parsed.pack.annexEntries[0]!.steps[0]!.value).toBe(5e-5);
@@ -110,7 +110,7 @@ describe('.labpack v2: datasets y migración desde v1', () => {
     expect(parsed.pack.annexEntries.find((e) => e.id === 'a2')!.chartAssetId).toBe('img1');
   });
 
-  it('importa un archivo v1 y lo migra a v2 sin perder datos', () => {
+  it('importa un archivo v1 y lo migra a la versión actual sin perder datos', () => {
     const v2 = buildLabpack(sampleBundle(), '0.1.0', '2026-12-08T12:00:00.000Z');
     const { datasets: _d, ...rest } = v2;
     const v1 = { ...rest, schemaVersion: 1 };
@@ -118,7 +118,7 @@ describe('.labpack v2: datasets y migración desde v1', () => {
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     expect(parsed.migratedFrom).toBe(1);
-    expect(parsed.pack.schemaVersion).toBe(2);
+    expect(parsed.pack.schemaVersion).toBe(3);
     expect(parsed.pack.datasets).toEqual([]);
     expect(parsed.pack.calibrations).toEqual(v2.calibrations);
     expect(parsed.pack.annexEntries).toEqual(v2.annexEntries);
@@ -141,5 +141,43 @@ describe('.labpack v2: datasets y migración desde v1', () => {
     expect(copy.assets.map((a) => a.id)).toContain(entry.chartAssetId);
     expect(copy.datasets![0]!.id).not.toBe('d1');
     expect(copy.datasets![0]!.projectId).toBe(copy.project.id);
+  });
+
+  // Microbiología (schemaVersion 3): placa marcada con su foto y protocolo.
+  const plate = {
+    id: 'd2', projectId: 'p1', kind: 'colony-plate' as const, name: 'Placa 10⁻¹', xLabel: '', xUnit: '', yLabel: '', yUnit: '',
+    rows: [], meta: { imageAssetId: 'photo1', marks: [{ x: 0.25, y: 0.5, cat: 0 }], categories: ['Típicas'] }, updatedAt: '2026-12-10T10:00:00.000Z',
+  };
+  const photo = { id: 'photo1', projectId: 'p1', kind: 'image' as const, name: 'placa.jpg', mime: 'image/jpeg', dataBase64: '/9j/4AAQ' };
+
+  it('v3: la placa marcada y su foto hacen la ida y vuelta', () => {
+    const b = sampleBundle();
+    const pack = buildLabpack({ ...b, assets: [...b.assets, photo], datasets: [plate] }, '0.3.0', '2026-12-10T12:00:00.000Z');
+    const parsed = parseLabpack(stringifyLabpack(pack));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.pack.datasets).toEqual([plate]);
+    expect(parsed.pack.assets.find((a) => a.id === 'photo1')).toEqual(photo);
+  });
+
+  it('v2 → v3: un archivo v2 se importa sin cambios en sus datos', () => {
+    const v3 = buildLabpack({ ...sampleBundle(), datasets: [dataset] }, '0.2.0', '2026-12-08T12:00:00.000Z');
+    const parsed = parseLabpack(JSON.stringify({ ...v3, schemaVersion: 2 }));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.migratedFrom).toBe(2);
+    expect(parsed.pack.schemaVersion).toBe(3);
+    expect(parsed.pack.datasets).toEqual([dataset]);
+  });
+
+  it('v3: rechaza una placa cuya foto no existe y la copia reasigna la referencia', () => {
+    const bad = parseLabpack(stringifyLabpack(buildLabpack({ ...sampleBundle(), datasets: [plate] }, '0.3.0', '2026-12-10T12:00:00.000Z')));
+    expect(bad.ok).toBe(false);
+    const b = sampleBundle();
+    let n = 0;
+    const copy = remapIds({ ...b, assets: [...b.assets, photo], datasets: [plate] }, () => `n${++n}`);
+    const img = copy.datasets![0]!.meta.imageAssetId as string;
+    expect(img).not.toBe('photo1');
+    expect(copy.assets.map((a) => a.id)).toContain(img);
   });
 });

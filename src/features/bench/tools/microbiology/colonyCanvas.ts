@@ -1,0 +1,215 @@
+/**
+ * Dibujo y geometría del contador visual de colonias (Canvas 2D nativo, sin dependencias).
+ * Las marcas se guardan normalizadas (0–1) respecto de la imagen, así no dependen de la resolución.
+ */
+
+export type GridMode = 'none' | 'quadrants' | 'octants' | 'cartesian';
+
+export interface Mark { x: number; y: number; cat: number }
+
+export interface PlateMeta {
+  imageAssetId?: string;
+  marks: Mark[];
+  categories: string[];
+  grid: GridMode;
+  /** Círculo de la placa: centro normalizado (cx·W, cy·H) y radio normalizado a min(W, H). */
+  circle: { cx: number; cy: number; r: number };
+  /** Diámetro del marcador como fracción de min(W, H). */
+  markerSize: number;
+  active: number;
+  k: number;
+  volumeMl: number;
+  plateIndex: number;
+}
+
+export const CATEGORY_COLORS = ['#831843', '#1f6f8b', '#8a5a00', '#2e6b3f'] as const;
+export const DEFAULT_CATEGORIES = ['Típicas', 'Atípicas', 'Presuntivas', 'Otras'];
+
+export const defaultPlateMeta = (): PlateMeta => ({
+  marks: [], categories: [...DEFAULT_CATEGORIES], grid: 'quadrants',
+  circle: { cx: 0.5, cy: 0.5, r: 0.48 }, markerSize: 0.03, active: 0, k: 1, volumeMl: 1, plateIndex: 0,
+});
+
+/** Vista: pantalla = imagen · scale + (tx, ty), en píxeles CSS del canvas. */
+export interface View { scale: number; tx: number; ty: number }
+
+export function fitView(imgW: number, imgH: number, boxW: number, boxH: number): View {
+  const scale = Math.min(boxW / imgW, boxH / imgH);
+  return { scale, tx: (boxW - imgW * scale) / 2, ty: (boxH - imgH * scale) / 2 };
+}
+
+/** Zoom alrededor de un punto de la pantalla, con límites. */
+export function zoomAt(v: View, factor: number, px: number, py: number, minScale: number): View {
+  const scale = Math.min(Math.max(v.scale * factor, minScale), minScale * 12);
+  const f = scale / v.scale;
+  return { scale, tx: px - (px - v.tx) * f, ty: py - (py - v.ty) * f };
+}
+
+export const toImage = (v: View, px: number, py: number) => ({ x: (px - v.tx) / v.scale, y: (py - v.ty) / v.scale });
+
+/** Índice de la marca más cercana dentro del radio (en px de imagen), o -1. */
+export function hitMark(marks: readonly Mark[], ix: number, iy: number, w: number, h: number, radius: number): number {
+  let best = -1;
+  let bestD = radius;
+  marks.forEach((m, i) => {
+    const d = Math.hypot(m.x * w - ix, m.y * h - iy);
+    if (d <= bestD) { bestD = d; best = i; }
+  });
+  return best;
+}
+
+/** Dibuja grilla y marcas en coordenadas de imagen (el contexto ya tiene la transformación). */
+export function drawOverlay(ctx: CanvasRenderingContext2D, meta: PlateMeta, w: number, h: number, pxPerUnit: number) {
+  const base = Math.min(w, h);
+  const cx = meta.circle.cx * w;
+  const cy = meta.circle.cy * h;
+  const r = meta.circle.r * base;
+  const line = 1.5 / pxPerUnit;
+
+  if (meta.grid !== 'none') {
+    ctx.save();
+    ctx.lineWidth = line * 1.4;
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.setLineDash([]);
+    const stroke = (draw: () => void) => {
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.lineWidth = line * 3;
+      ctx.beginPath(); draw(); ctx.stroke();
+      ctx.strokeStyle = 'rgba(30,36,51,0.85)';
+      ctx.lineWidth = line;
+      ctx.beginPath(); draw(); ctx.stroke();
+    };
+    stroke(() => ctx.arc(cx, cy, r, 0, Math.PI * 2));
+    if (meta.grid === 'quadrants' || meta.grid === 'octants') {
+      const n = meta.grid === 'quadrants' ? 4 : 8;
+      stroke(() => {
+        for (let i = 0; i < n; i++) {
+          const a = (i * 2 * Math.PI) / n - Math.PI / 2;
+          ctx.moveTo(cx, cy);
+          ctx.lineTo(cx + r * Math.cos(a), cy + r * Math.sin(a));
+        }
+      });
+      // Número de sector, para contar en orden.
+      ctx.font = `600 ${Math.max(12 / pxPerUnit, base * 0.035)}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (let i = 0; i < n; i++) {
+        const a = ((i + 0.5) * 2 * Math.PI) / n - Math.PI / 2;
+        const tx = cx + r * 0.86 * Math.cos(a);
+        const ty = cy + r * 0.86 * Math.sin(a);
+        ctx.lineWidth = line * 4;
+        ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+        ctx.strokeText(String(i + 1), tx, ty);
+        ctx.fillStyle = '#1e2433';
+        ctx.fillText(String(i + 1), tx, ty);
+      }
+    } else if (meta.grid === 'cartesian') {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.clip();
+      const step = r / 5;
+      stroke(() => {
+        for (let x = cx - 5 * step; x <= cx + 5 * step + 1e-6; x += step) { ctx.moveTo(x, cy - r); ctx.lineTo(x, cy + r); }
+        for (let y = cy - 5 * step; y <= cy + 5 * step + 1e-6; y += step) { ctx.moveTo(cx - r, y); ctx.lineTo(cx + r, y); }
+      });
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  // Marcas: anillo de color con halo blanco y número dentro de su categoría.
+  const rad = (meta.markerSize * base) / 2;
+  const counters = meta.categories.map(() => 0);
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `700 ${Math.max(rad * 0.95, 9 / pxPerUnit)}px system-ui, sans-serif`;
+  for (const m of meta.marks) {
+    const color = CATEGORY_COLORS[m.cat % CATEGORY_COLORS.length]!;
+    const x = m.x * w;
+    const y = m.y * h;
+    counters[m.cat] = (counters[m.cat] ?? 0) + 1;
+    ctx.beginPath();
+    ctx.arc(x, y, rad, 0, Math.PI * 2);
+    ctx.lineWidth = Math.max(rad * 0.45, 3 / pxPerUnit);
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+    ctx.stroke();
+    ctx.lineWidth = Math.max(rad * 0.22, 1.6 / pxPerUnit);
+    ctx.strokeStyle = color;
+    ctx.stroke();
+    if (rad * pxPerUnit >= 7) {
+      ctx.lineWidth = Math.max(rad * 0.25, 2 / pxPerUnit);
+      ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+      const label = String(counters[m.cat]);
+      ctx.strokeText(label, x, y);
+      ctx.fillStyle = color;
+      ctx.fillText(label, x, y);
+    }
+  }
+  ctx.restore();
+}
+
+export const countsByCategory = (meta: PlateMeta) => meta.categories.map((_, i) => meta.marks.filter((m) => m.cat === i).length);
+
+/**
+ * Reduce la foto a ≤ maxSide px de lado mayor (JPEG 0,85) para que IndexedDB y el .labpack
+ * sigan livianos.
+ */
+export async function downscaleImage(file: Blob, maxSide = 1200): Promise<{ base64: string; mime: string; width: number; height: number }> {
+  const bmp = await createImageBitmap(file);
+  const s = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+  const width = Math.round(bmp.width * s);
+  const height = Math.round(bmp.height * s);
+  const c = document.createElement('canvas');
+  c.width = width;
+  c.height = height;
+  const ctx = c.getContext('2d')!;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(bmp, 0, 0, width, height);
+  bmp.close();
+  const url = c.toDataURL('image/jpeg', 0.85);
+  return { base64: url.slice(url.indexOf(',') + 1), mime: 'image/jpeg', width, height };
+}
+
+/** Placa marcada a resolución completa con una franja de leyenda abajo → PNG en base64. */
+export function exportMarkedPlate(img: HTMLImageElement, meta: PlateMeta, caption: string): string {
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
+  const scale = Math.max(1, 1600 / Math.max(w, h));
+  const counts = countsByCategory(meta);
+  const used = meta.categories.map((label, i) => ({ label, i, n: counts[i]! })).filter((c) => c.n > 0);
+  const band = Math.round(96 * scale);
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * scale);
+  c.height = Math.round(h * scale) + band;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.save();
+  ctx.scale(scale, scale);
+  ctx.drawImage(img, 0, 0, w, h);
+  drawOverlay(ctx, meta, w, h, scale);
+  ctx.restore();
+
+  const y0 = Math.round(h * scale);
+  ctx.fillStyle = '#1e2433';
+  ctx.font = `600 ${Math.round(23 * scale)}px system-ui, sans-serif`;
+  ctx.textBaseline = 'middle';
+  ctx.fillText(caption, 16 * scale, y0 + band * 0.3);
+  ctx.font = `${Math.round(20 * scale)}px system-ui, sans-serif`;
+  let x = 16 * scale;
+  for (const u of used) {
+    ctx.fillStyle = CATEGORY_COLORS[u.i % CATEGORY_COLORS.length]!;
+    ctx.beginPath();
+    ctx.arc(x + 9 * scale, y0 + band * 0.7, 8 * scale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#1e2433';
+    const t = `${u.label}: ${u.n}`;
+    ctx.fillText(t, x + 24 * scale, y0 + band * 0.7);
+    x += ctx.measureText(t).width + 40 * scale;
+  }
+  ctx.fillText(`Total: ${meta.marks.length}`, x, y0 + band * 0.7);
+  const url = c.toDataURL('image/png');
+  return url.slice(url.indexOf(',') + 1);
+}

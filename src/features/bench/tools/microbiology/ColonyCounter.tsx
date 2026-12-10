@@ -1,0 +1,393 @@
+/**
+ * Contador visual de colonias sobre una foto de la placa (Canvas 2D, sin conexión).
+ * - Tocar marca una colonia en la categoría activa; tocar una marca existente la borra.
+ * - Arrastrar desplaza; rueda, pellizco o botones hacen zoom.
+ * - La foto se reduce a ≤ 1200 px y se guarda en el TP junto con las marcas.
+ */
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { Button, Card, EmptyState, Field, Notice, NumberInput } from '../../../../components/ui';
+import { repo } from '../../../../db/repo';
+import { useApp } from '../../../../state/AppState';
+import type { CalcStep } from '../../../../core/types';
+import { useProjectDataset } from '../../shared';
+import { dilLabel, Select } from './common';
+import {
+  CATEGORY_COLORS, countsByCategory, defaultPlateMeta, downscaleImage, drawOverlay, exportMarkedPlate, fitView, hitMark,
+  toImage, zoomAt, type GridMode, type Mark, type PlateMeta, type View,
+} from './colonyCanvas';
+
+type Action = { type: 'add'; mark: Mark } | { type: 'remove'; mark: Mark; index: number } | { type: 'clear'; removed: { mark: Mark; index: number }[] };
+
+const defaults = () => ({ name: 'Placa', xLabel: '', xUnit: '', yLabel: '', yUnit: '', rows: [], meta: defaultPlateMeta() as unknown as Record<string, unknown> });
+
+const GRID_OPTIONS: { value: GridMode; label: string }[] = [
+  { value: 'none', label: 'Sin grilla' },
+  { value: 'quadrants', label: 'Cuadrantes (4)' },
+  { value: 'octants', label: 'Octantes (8)' },
+  { value: 'cartesian', label: 'Grilla cartesiana (tipo Wolffhügel)' },
+];
+
+export function ColonyCounterTool() {
+  const { project, notify, sendToAnnex, setBenchHandoff } = useApp();
+  const { data, update } = useProjectDataset('colony-plate', defaults);
+  const meta: PlateMeta = { ...defaultPlateMeta(), ...(data.meta as Partial<PlateMeta>) };
+  const metaRef = useRef(meta);
+  metaRef.current = meta;
+  const setMeta = useCallback((patch: Partial<PlateMeta>) => update({ meta: { ...metaRef.current, ...patch } as unknown as Record<string, unknown> }), [update]);
+
+  const [img, setImg] = useState<HTMLImageElement | null>(null);
+  const [localSrc, setLocalSrc] = useState<string | null>(null);
+  const [view, setView] = useState<View>({ scale: 1, tx: 0, ty: 0 });
+  const [box, setBox] = useState({ w: 600, h: 600 });
+  const [busy, setBusy] = useState(false);
+  const history = useRef<Action[]>([]);
+  const [, force] = useState(0);
+  const [wrapEl, setWrapEl] = useState<HTMLDivElement | null>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const cameraInput = useRef<HTMLInputElement>(null);
+
+  // Carga la foto guardada en el TP (o la local si no hay TP).
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      let src = localSrc;
+      if (!src && meta.imageAssetId) {
+        const a = await repo.getAsset(meta.imageAssetId);
+        if (a) src = `data:${a.mime};base64,${a.dataBase64}`;
+      }
+      if (!src) { if (!cancelled) setImg(null); return; }
+      const im = new Image();
+      im.onload = () => { if (!cancelled) setImg(im); };
+      im.src = src;
+    })();
+    return () => { cancelled = true; };
+  }, [meta.imageAssetId, localSrc]);
+
+  // Tamaño del lienzo según el contenedor.
+  useEffect(() => {
+    const el = wrapEl;
+    if (!el) return;
+    const measure = () => {
+      const w = el.clientWidth;
+      if (w > 0) setBox((b) => (b.w === w ? b : { w, h: Math.round(Math.min(w, window.innerHeight * 0.7)) }));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [wrapEl]);
+
+  const minScale = img ? fitView(img.naturalWidth, img.naturalHeight, box.w, box.h).scale : 1;
+  const fit = useCallback(() => { if (img) setView(fitView(img.naturalWidth, img.naturalHeight, box.w, box.h)); }, [img, box.w, box.h]);
+  useEffect(() => { fit(); }, [fit]);
+
+  // Dibujo.
+  useEffect(() => {
+    const c = canvas.current;
+    if (!c || !img) return;
+    const dpr = window.devicePixelRatio || 1;
+    c.width = Math.round(box.w * dpr);
+    c.height = Math.round(box.h * dpr);
+    const ctx = c.getContext('2d')!;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#e9ebe7';
+    ctx.fillRect(0, 0, box.w, box.h);
+    ctx.save();
+    ctx.translate(view.tx, view.ty);
+    ctx.scale(view.scale, view.scale);
+    ctx.drawImage(img, 0, 0);
+    drawOverlay(ctx, meta, img.naturalWidth, img.naturalHeight, view.scale);
+    ctx.restore();
+  });
+
+  // ─────────── Marcado ───────────
+  const apply = (a: Action) => {
+    history.current.push(a);
+    force((n) => n + 1);
+  };
+  const tapAt = (px: number, py: number) => {
+    if (!img) return;
+    const p = toImage(view, px, py);
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    if (p.x < 0 || p.y < 0 || p.x > w || p.y > h) return;
+    // Radio de borrado = el del marcador (mín. 8 px en pantalla): no se come colonias vecinas.
+    const radius = Math.max((meta.markerSize * Math.min(w, h)) / 2, 8 / view.scale);
+    const i = hitMark(meta.marks, p.x, p.y, w, h, radius);
+    if (i >= 0) {
+      const mark = meta.marks[i]!;
+      setMeta({ marks: meta.marks.filter((_, j) => j !== i) });
+      apply({ type: 'remove', mark, index: i });
+    } else {
+      const mark = { x: p.x / w, y: p.y / h, cat: meta.active };
+      setMeta({ marks: [...meta.marks, mark] });
+      apply({ type: 'add', mark });
+    }
+  };
+  const undo = () => {
+    const a = history.current.pop();
+    if (!a) return;
+    const marks = [...metaRef.current.marks];
+    if (a.type === 'add') {
+      const i = marks.lastIndexOf(a.mark);
+      const j = i >= 0 ? i : marks.findIndex((m) => m.x === a.mark.x && m.y === a.mark.y && m.cat === a.mark.cat);
+      if (j >= 0) marks.splice(j, 1);
+    } else if (a.type === 'remove') {
+      marks.splice(Math.min(a.index, marks.length), 0, a.mark);
+    } else {
+      for (const r of [...a.removed].sort((x, y) => x.index - y.index)) marks.splice(Math.min(r.index, marks.length), 0, r.mark);
+    }
+    setMeta({ marks });
+    force((n) => n + 1);
+  };
+  const clearCategory = () => {
+    const removed = meta.marks.map((mark, index) => ({ mark, index })).filter((r) => r.mark.cat === meta.active);
+    if (removed.length === 0) return;
+    setMeta({ marks: meta.marks.filter((m) => m.cat !== meta.active) });
+    apply({ type: 'clear', removed });
+  };
+
+  // ─────────── Punteros: tap, pan y pellizco ───────────
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const gesture = useRef<{ moved: boolean; startX: number; startY: number; pinch?: { d: number; mx: number; my: number } }>({ moved: false, startX: 0, startY: 0 });
+  const local = (e: { clientX: number; clientY: number }) => {
+    const r = canvas.current!.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const onPointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    canvas.current!.setPointerCapture(e.pointerId);
+    const p = local(e);
+    pointers.current.set(e.pointerId, p);
+    if (pointers.current.size === 1) gesture.current = { moved: false, startX: p.x, startY: p.y };
+    if (pointers.current.size === 2) {
+      const [a, b] = [...pointers.current.values()];
+      gesture.current.moved = true;
+      gesture.current.pinch = { d: Math.hypot(a!.x - b!.x, a!.y - b!.y), mx: (a!.x + b!.x) / 2, my: (a!.y + b!.y) / 2 };
+    }
+  };
+  const onPointerMove = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    const prev = pointers.current.get(e.pointerId);
+    if (!prev) return;
+    const p = local(e);
+    pointers.current.set(e.pointerId, p);
+    const g = gesture.current;
+    if (pointers.current.size >= 2 && g.pinch) {
+      const [a, b] = [...pointers.current.values()];
+      const d = Math.hypot(a!.x - b!.x, a!.y - b!.y);
+      const mx = (a!.x + b!.x) / 2;
+      const my = (a!.y + b!.y) / 2;
+      setView((v) => {
+        const z = zoomAt(v, d / g.pinch!.d, mx, my, minScale);
+        return { ...z, tx: z.tx + (mx - g.pinch!.mx), ty: z.ty + (my - g.pinch!.my) };
+      });
+      g.pinch = { d, mx, my };
+      return;
+    }
+    if (!g.moved && Math.hypot(p.x - g.startX, p.y - g.startY) > 6) g.moved = true;
+    if (g.moved) setView((v) => ({ ...v, tx: v.tx + (p.x - prev.x), ty: v.ty + (p.y - prev.y) }));
+  };
+  const onPointerUp = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    const had = pointers.current.delete(e.pointerId);
+    if (!had) return;
+    if (pointers.current.size === 0) {
+      if (!gesture.current.moved) {
+        const p = local(e);
+        tapAt(p.x, p.y);
+      }
+      gesture.current.pinch = undefined;
+    }
+  };
+
+  // Rueda: zoom centrado en el cursor (listener no pasivo para poder evitar el scroll de la página).
+  useEffect(() => {
+    const c = canvas.current;
+    if (!c) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const r = c.getBoundingClientRect();
+      setView((v) => zoomAt(v, Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top, minScale));
+    };
+    c.addEventListener('wheel', onWheel, { passive: false });
+    return () => c.removeEventListener('wheel', onWheel);
+  }, [img, minScale]);
+
+  const zoomBy = (f: number) => setView((v) => zoomAt(v, f, box.w / 2, box.h / 2, minScale));
+  const onKey = (e: React.KeyboardEvent) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
+    const pan = 40;
+    const map: Record<string, () => void> = {
+      '+': () => zoomBy(1.25), '=': () => zoomBy(1.25), '-': () => zoomBy(0.8), '0': fit,
+      ArrowLeft: () => setView((v) => ({ ...v, tx: v.tx + pan })), ArrowRight: () => setView((v) => ({ ...v, tx: v.tx - pan })),
+      ArrowUp: () => setView((v) => ({ ...v, ty: v.ty + pan })), ArrowDown: () => setView((v) => ({ ...v, ty: v.ty - pan })),
+    };
+    const fn = map[e.key];
+    if (fn) { e.preventDefault(); fn(); }
+  };
+
+  // ─────────── Foto ───────────
+  const loadFile = async (file: File | undefined) => {
+    if (!file) return;
+    if (meta.marks.length > 0 && !window.confirm('Cargar otra foto borra las marcas de la placa actual. ¿Continuar?')) return;
+    setBusy(true);
+    try {
+      const small = await downscaleImage(file, 1200);
+      history.current = [];
+      if (project) {
+        const old = meta.imageAssetId;
+        const asset = await repo.putAsset({ projectId: project.id, kind: 'image', name: file.name || 'placa.jpg', mime: small.mime, dataBase64: small.base64 });
+        setLocalSrc(null);
+        setMeta({ imageAssetId: asset.id, marks: [] });
+        if (old) await repo.deleteAsset(old);
+      } else {
+        setLocalSrc(`data:${small.mime};base64,${small.base64}`);
+        setMeta({ marks: [] });
+        notify('Sin TP abierto, la foto no se guarda: abrí un TP para conservarla.', 'info');
+      }
+    } catch {
+      notify('No se pudo leer la imagen.', 'bad');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // ─────────── Integración ───────────
+  const counts = countsByCategory(meta);
+  const total = meta.marks.length;
+  const caption = `Placa ${meta.plateIndex + 1} · ${dilLabel(meta.k)} · ${String(meta.volumeMl).replace('.', ',')} mL`;
+  const transfer = () => {
+    setBenchHandoff({ tool: 'plate-count', k: meta.k, volumeMl: meta.volumeMl, plateIndex: meta.plateIndex, categories: meta.categories, counts });
+  };
+  const sendPlate = async () => {
+    if (!img) return;
+    setBusy(true);
+    try {
+      const png = exportMarkedPlate(img, meta, caption);
+      const steps: CalcStep[] = [
+        ...meta.categories.map((label, i) => ({ label, i, n: counts[i]! })).filter((c) => c.n > 0).map((c) => ({
+          title: `Colonias ${c.label.toLowerCase()}`, formula: 'Conteo visual sobre la foto de la placa', substitution: `${c.n} colonias marcadas`,
+          result: String(c.n), unit: 'colonias', value: c.n,
+        })),
+        { title: 'Total de colonias en la placa', formula: 'N = Σ categorías', substitution: `N = ${counts.filter((n) => n > 0).join(' + ') || '0'}`, result: String(total), unit: 'colonias', value: total },
+      ];
+      await sendToAnnex('colony-count', `Conteo de colonias: ${caption}`, { k: meta.k, volumeMl: meta.volumeMl, plateIndex: meta.plateIndex, counts, categories: meta.categories }, steps, png);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const hidden = 'sr-only';
+  const uploadButtons = (
+    <div className="flex flex-wrap gap-2">
+      <input ref={cameraInput} className={hidden} type="file" accept="image/*" capture="environment" onChange={(e) => { void loadFile(e.target.files?.[0]); e.target.value = ''; }} />
+      <input ref={fileInput} className={hidden} type="file" accept="image/*" onChange={(e) => { void loadFile(e.target.files?.[0]); e.target.value = ''; }} />
+      <Button size="lg" variant={img ? 'secondary' : 'primary'} disabled={busy} onClick={() => cameraInput.current?.click()}>Tomar foto</Button>
+      <Button size="lg" disabled={busy} onClick={() => fileInput.current?.click()}>{img ? 'Cambiar imagen' : 'Elegir imagen'}</Button>
+    </div>
+  );
+
+  return (
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+      <div className="flex min-w-0 flex-col gap-3 lg:col-span-8">
+        {img ? (
+          <>
+            <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Vista de la placa">
+              <Button aria-label="Acercar" onClick={() => zoomBy(1.25)}>+</Button>
+              <Button aria-label="Alejar" onClick={() => zoomBy(0.8)}>−</Button>
+              <Button onClick={fit}>Ajustar</Button>
+              <span className="mx-1 h-6 w-px bg-rule" aria-hidden />
+              <Button onClick={undo} disabled={history.current.length === 0}>Deshacer</Button>
+              <Button variant="ghost" onClick={clearCategory} disabled={counts[meta.active] === 0}>Limpiar «{meta.categories[meta.active]}»</Button>
+            </div>
+            <div ref={setWrapEl} className="overflow-hidden rounded-lg border border-rule bg-paper-2">
+              <canvas
+                ref={canvas}
+                tabIndex={0}
+                role="img"
+                aria-label={`Foto de la placa con ${total} colonias marcadas. Tocá para marcar o borrar; arrastrá para mover; + y − para el zoom; Ctrl+Z deshace.`}
+                className="block touch-none select-none outline-none focus-visible:ring-2 focus-visible:ring-kmno"
+                style={{ width: box.w, height: box.h, cursor: 'crosshair' }}
+                onPointerDown={onPointerDown}
+                onPointerMove={onPointerMove}
+                onPointerUp={onPointerUp}
+                onPointerCancel={onPointerUp}
+                onKeyDown={onKey}
+              />
+            </div>
+            <p className="text-[13px] text-ink-faint">Tocá una colonia para marcarla; tocá una marca para borrarla. Arrastrá para mover, y usá la rueda, el pellizco o + / − para el zoom.</p>
+          </>
+        ) : (
+          <Card title="Contador visual de colonias">
+            <div className="flex flex-col gap-4">
+              <EmptyState>Sacá una foto de la placa de Petri o del Petrifilm, o elegí una imagen. Se reduce a 1200 px y queda guardada en el TP con las marcas.</EmptyState>
+              {uploadButtons}
+            </div>
+          </Card>
+        )}
+      </div>
+
+      <div className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-4 lg:col-span-4">
+        <Card title="Categorías" subtitle="Elegí la categoría activa antes de marcar.">
+          <div className="flex flex-col gap-2" role="radiogroup" aria-label="Categoría activa">
+            {meta.categories.map((label, i) => (
+              <div key={i} className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 ${meta.active === i ? 'border-kmno bg-kmno-soft' : 'border-rule'}`}>
+                <button type="button" role="radio" aria-checked={meta.active === i} aria-label={`Marcar como ${label}`}
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-full" onClick={() => setMeta({ active: i })}>
+                  <span className="block h-6 w-6 rounded-full border-[3px] bg-white" style={{ borderColor: CATEGORY_COLORS[i] }} />
+                </button>
+                <input className="input min-w-0 flex-1" aria-label={`Nombre de la categoría ${i + 1}`} value={label}
+                  onChange={(e) => setMeta({ categories: meta.categories.map((c, j) => (j === i ? e.target.value : c)) })} />
+                <output className="num w-12 text-right text-[22px] font-medium text-ink" aria-label={`${label}: ${counts[i]} colonias`}>{counts[i]}</output>
+              </div>
+            ))}
+          </div>
+          <div className="mt-3 flex items-baseline justify-between border-t border-rule pt-3" aria-live="polite">
+            <span className="text-[15px] font-semibold text-ink">Total</span>
+            <span className="num text-[30px] font-medium text-kmno">{total}</span>
+          </div>
+        </Card>
+
+        {img && (
+          <Card title="Ayudas visuales">
+            <div className="flex flex-col gap-3">
+              <Field label="Grilla">{(id) => <Select id={id} value={meta.grid} onChange={(grid) => setMeta({ grid })} options={GRID_OPTIONS} />}</Field>
+              {meta.grid !== 'none' && (
+                <fieldset className="flex flex-col gap-1">
+                  <legend className="text-[13px] font-medium text-ink-soft">Círculo de la placa</legend>
+                  {([['cx', 'Centro horizontal', 0, 1], ['cy', 'Centro vertical', 0, 1], ['r', 'Radio', 0.1, 0.75]] as const).map(([key, label, min, max]) => (
+                    <label key={key} className="flex items-center gap-3 text-[13px] text-ink-soft">
+                      <span className="w-32 shrink-0">{label}</span>
+                      <input type="range" className="min-h-8 flex-1 accent-kmno" min={min} max={max} step={0.005} value={meta.circle[key]}
+                        onChange={(e) => setMeta({ circle: { ...meta.circle, [key]: Number(e.target.value) } })} />
+                    </label>
+                  ))}
+                </fieldset>
+              )}
+              <label className="flex items-center gap-3 text-[13px] text-ink-soft">
+                <span className="w-32 shrink-0">Tamaño del marcador</span>
+                <input type="range" className="min-h-8 flex-1 accent-kmno" min={0.01} max={0.08} step={0.002} value={meta.markerSize}
+                  onChange={(e) => setMeta({ markerSize: Number(e.target.value) })} />
+              </label>
+              {uploadButtons}
+            </div>
+          </Card>
+        )}
+
+        <Card title="Datos de la placa" subtitle="Para el cálculo de UFC y el epígrafe de la figura.">
+          <div className="flex flex-col gap-3">
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="Dilución">{(id) => <Select id={id} value={String(meta.k)} onChange={(k) => setMeta({ k: Number(k) })} options={Array.from({ length: 9 }, (_, k) => ({ value: String(k), label: dilLabel(k) }))} />}</Field>
+              <Field label="Placa N°">{(id) => <Select id={id} value={String(meta.plateIndex)} onChange={(p) => setMeta({ plateIndex: Number(p) })} options={[0, 1, 2, 3].map((p) => ({ value: String(p), label: String(p + 1) }))} />}</Field>
+            </div>
+            <label className="flex flex-col gap-1 text-[13px] font-medium text-ink-soft">Volumen sembrado (mL)
+              <NumberInput ariaLabel="Volumen sembrado en mL" value={meta.volumeMl} onChange={(v) => setMeta({ volumeMl: v ?? 1 })} />
+            </label>
+            <Button size="lg" variant="primary" disabled={total === 0} onClick={transfer}>Transferir conteo a Recuento en placa (UFC)</Button>
+            <Button size="lg" disabled={!img || busy || !project} onClick={() => void sendPlate()}>{busy ? 'Preparando…' : 'Enviar placa marcada al TP'}</Button>
+            {!project && <Notice tone="info">Abrí un TP para guardar la foto y enviarla al informe.</Notice>}
+          </div>
+        </Card>
+      </div>
+    </div>
+  );
+}

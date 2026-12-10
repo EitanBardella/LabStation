@@ -172,4 +172,14 @@ describe('Plantilla .docx por defecto', () => {
     expect(xml).not.toMatch(/\{(FOR|END-FOR|IF|END-IF|IMAGE|\$g)/);
     expect(Object.keys(zip.files).filter((f) => f.startsWith('word/media/') && f.endsWith('.png'))).toHaveLength(2);
   });
+
+  it('el pie numera las páginas «Página X de Y»', async () => {
+    const zip = await JSZip.loadAsync(new Uint8Array(template));
+    const footers = Object.keys(zip.files).filter((n) => /^word\/footer\d*\.xml$/.test(n));
+    expect(footers.length).toBeGreaterThan(0);
+    const xml = (await Promise.all(footers.map((n) => zip.file(n)!.async('string')))).join('');
+    expect(xml).toMatch(/PAGE/);
+    expect(xml).toMatch(/NUMPAGES/);
+    expect(xml).toContain('Página ');
+  });
 });

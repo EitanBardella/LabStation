@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const LABPACK_FORMAT = 'labpack' as const;
-export const LABPACK_SCHEMA_VERSION = 2 as const;
+export const LABPACK_SCHEMA_VERSION = 3 as const;
 
 const iso = z.string().min(1);
 const nullableNumber = z.number().finite().nullable();
@@ -89,10 +89,10 @@ export const assetSchema = z.object({
   dataBase64: z.string().regex(/^[A-Za-z0-9+/]*={0,2}$/, 'base64 inválido'),
 });
 
-export const datasetSchema = z.object({
+const datasetFields = (kind: z.ZodTypeAny) => ({
   id: z.string().min(1),
   projectId: z.string().min(1),
-  kind: z.enum(['spectrum', 'titration']),
+  kind,
   name: z.string(),
   xLabel: z.string(),
   xUnit: z.string(),
@@ -102,6 +102,11 @@ export const datasetSchema = z.object({
   meta: z.record(z.unknown()),
   updatedAt: iso,
 });
+
+/** v2: series de instrumentos. */
+export const datasetSchema = z.object(datasetFields(z.enum(['spectrum', 'titration'])));
+/** v3: suma la placa del contador de colonias y el Protocolo de Análisis (Microbiología). */
+export const datasetSchemaV3 = z.object(datasetFields(z.enum(['spectrum', 'titration', 'colony-plate', 'micro-protocol'])));
 
 type Owned = { projectId: string };
 function sameProject(pack: { project: { id: string } } & Record<string, unknown>, ctx: z.RefinementCtx, keys: string[]) {
@@ -141,6 +146,29 @@ export const labpackV2Schema = z.object({
 });
 
 export type LabpackV2 = z.infer<typeof labpackV2Schema>;
+
+/** v3: datasets de Microbiología. La placa marcada referencia su foto (asset 'image') en meta.imageAssetId. */
+export const labpackV3Schema = z.object({
+  ...packBase,
+  schemaVersion: z.literal(3),
+  datasets: z.array(datasetSchemaV3),
+}).superRefine((pack, ctx) => {
+  sameProject(pack, ctx, ['annexEntries', 'calibrations', 'assets', 'datasets']);
+  const assetIds = new Set(pack.assets.map((a) => a.id));
+  pack.annexEntries.forEach((e, i) => {
+    if (e.chartAssetId && !assetIds.has(e.chartAssetId)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['annexEntries', i, 'chartAssetId'], message: 'Referencia a un gráfico inexistente' });
+    }
+  });
+  pack.datasets.forEach((d, i) => {
+    const img = d.meta.imageAssetId;
+    if (d.kind === 'colony-plate' && typeof img === 'string' && !assetIds.has(img)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['datasets', i, 'meta', 'imageAssetId'], message: 'Referencia a una imagen inexistente' });
+    }
+  });
+});
+
+export type LabpackV3 = z.infer<typeof labpackV3Schema>;
 
 export const labpackV1Schema = z.object({
   ...packBase,

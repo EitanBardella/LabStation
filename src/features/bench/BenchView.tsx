@@ -1,10 +1,12 @@
-import { useState, type ComponentType } from 'react';
+import { useEffect, useState, type ComponentType } from 'react';
+import { useApp } from '../../state/AppState';
 import { Segmented } from '../../components/ui';
 import { CATEGORIES, categoryOf, type CategoryId, type ToolId } from './nav';
 import { BatteryTool, CascadeTool, ConcentratedTool, DilutionTool, SolutionsTool, StandardizationTool } from './tools/solutions';
 import { LambertBeerTool, SpectralScanTool, TransmittanceTool } from './tools/spectroscopy';
 import { EfficiencyTool, QuantificationTool, SeparationTool, SymmetryTool, TLCTool } from './tools/chromatography';
 import { NernstTool, TitrationTool } from './tools/electrochem';
+import { ColonyCounterTool, MpnTool, PlateCountTool, SamplingPlanTool } from './tools/microbiology';
 
 const TOOLS: Record<ToolId, ComponentType> = {
   solutions: SolutionsTool, concentrated: ConcentratedTool, dilution: DilutionTool,
@@ -12,6 +14,7 @@ const TOOLS: Record<ToolId, ComponentType> = {
   'lambert-beer': LambertBeerTool, transmittance: TransmittanceTool, scan: SpectralScanTool,
   tlc: TLCTool, efficiency: EfficiencyTool, separation: SeparationTool, symmetry: SymmetryTool, quantification: QuantificationTool,
   nernst: NernstTool, titration: TitrationTool,
+  colonies: ColonyCounterTool, 'plate-count': PlateCountTool, mpn: MpnTool, sampling: SamplingPlanTool,
 };
 
 const STORAGE_KEY = 'labstation.bench.tool';
@@ -38,6 +41,12 @@ export function BenchView() {
     localStorage.setItem(STORAGE_KEY, t);
     localStorage.setItem(LAST_BY_CAT_KEY, JSON.stringify({ ...lastByCategory(), [categoryOf(t).id]: t }));
   };
+  // El contador de colonias transfiere un conteo: abrir la herramienta de destino.
+  const { benchHandoff } = useApp();
+  useEffect(() => {
+    if (benchHandoff && benchHandoff.tool !== tool) setTool(benchHandoff.tool);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [benchHandoff]);
   const cat = categoryOf(tool);
   const Tool = TOOLS[tool];
 
@@ -51,7 +60,7 @@ export function BenchView() {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-3">
         <Segmented label="Categoría de herramientas" value={cat.id}
-          className="grid-cols-2 sm:auto-cols-fr sm:grid-flow-col sm:grid-cols-none"
+          className="grid-cols-2 [&>*:last-child:nth-child(odd)]:col-span-2 sm:auto-cols-fr sm:grid-flow-col sm:grid-cols-none sm:[&>*:last-child:nth-child(odd)]:col-span-1"
           options={CATEGORIES.map((c) => ({ id: c.id, label: c.label, short: c.short }))}
           onChange={openCategory} />
         <div role="tablist" aria-label={`Herramientas de ${cat.label}`}

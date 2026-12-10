@@ -14,6 +14,19 @@ export interface Autofill {
 
 export type View = 'workspace' | 'bench' | 'calibration' | 'report' | 'help';
 
+/** Conteo de una placa enviado del contador visual a Recuento en placa (UFC). */
+export interface BenchHandoff {
+  tool: 'plate-count';
+  /** Dilución 10⁻ᵏ y volumen sembrado de la placa contada. */
+  k: number;
+  volumeMl: number;
+  /** Placa N° (0 = primera) dentro de esa dilución. */
+  plateIndex: number;
+  categories: string[];
+  /** Colonias por categoría. */
+  counts: number[];
+}
+
 export interface Toast {
   id: number;
   tone: 'ok' | 'bad' | 'info';
@@ -38,6 +51,8 @@ interface AppState {
   /** Curva a mostrar al abrir Calibración (p. ej. recién creada desde la Mesada). */
   calibrationFocus: string | null;
   setCalibrationFocus: (id: string | null) => void;
+  benchHandoff: BenchHandoff | null;
+  setBenchHandoff: (h: BenchHandoff | null) => void;
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -59,6 +74,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [autofill, setAutofill] = useState<Autofill | null>(null);
   const [view, setView] = useState<View>('workspace');
   const [calibrationFocus, setCalibrationFocus] = useState<string | null>(null);
+  const [benchHandoff, setBenchHandoff] = useState<BenchHandoff | null>(null);
   const notify = useCallback((text: string, tone: Toast['tone'] = 'ok') => {
     const id = Date.now() + Math.random();
     setToasts((t) => [...t, { id, tone, text }]);
@@ -81,8 +97,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   }, [project, notify]);
 
   const value = useMemo(
-    () => ({ project, projects, toasts, notify, sendToAnnex, hubOpen, setHubOpen, autofill, setAutofill, view, setView, calibrationFocus, setCalibrationFocus }),
-    [project, projects, toasts, notify, sendToAnnex, hubOpen, autofill, view, calibrationFocus],
+    () => ({ project, projects, toasts, notify, sendToAnnex, hubOpen, setHubOpen, autofill, setAutofill, view, setView, calibrationFocus, setCalibrationFocus, benchHandoff, setBenchHandoff }),
+    [project, projects, toasts, notify, sendToAnnex, hubOpen, autofill, view, calibrationFocus, benchHandoff],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

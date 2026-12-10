@@ -103,7 +103,8 @@ export interface Calibration {
   samples: CalibrationSample[];
 }
 
-export type DatasetKind = 'spectrum' | 'titration';
+/** 'colony-plate' y 'micro-protocol' existen desde schemaVersion 3 (módulo de Microbiología). */
+export type DatasetKind = 'spectrum' | 'titration' | 'colony-plate' | 'micro-protocol';
 
 export interface DatasetRow {
   x: number | null;
